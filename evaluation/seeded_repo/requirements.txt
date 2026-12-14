@@ -1,0 +1,2 @@
+# Runtime dependencies (Flask is provided by the platform base image)
+PyYAML==5.3.1

@@ -1,0 +1,22 @@
+# The project follows its own rules: lint, format and secret-scan every commit.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff
+        args: [--fix]
+        exclude: ^evaluation/(seeded_repo|prs)/
+      - id: ruff-format
+        exclude: ^evaluation/(seeded_repo|prs)/
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.24.3
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-yaml
+      - id: end-of-file-fixer
+        exclude: ^evaluation/
+      - id: detect-private-key
+        exclude: ^evaluation/

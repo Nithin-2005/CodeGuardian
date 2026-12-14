@@ -1,0 +1,8 @@
+# Gitleaks config for this repository. The seeded test repository and the PR test set
+# contain deliberately planted fake secrets used to evaluate the scanner.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Intentional test fixtures"
+paths = ['''evaluation/seeded_repo/.*''', '''evaluation/prs/.*''', '''tests/.*''']

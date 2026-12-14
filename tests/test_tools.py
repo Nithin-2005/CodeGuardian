@@ -1,0 +1,67 @@
+"""Tool level: MCP servers return correct, normalised output; sandbox is enforced."""
+import pytest
+
+from common import mcp_client
+from common.mcp_client import MCPToolError
+from common.models import Finding
+
+
+def test_repo_mcp_lists_and_reads_line_range(demo_workspace):
+    files = mcp_client.call("repo", "list_files", {"repo": demo_workspace, "pattern": "**/*.py"})
+    assert "app/db/users.py" in files
+    text = mcp_client.call("repo", "read_file", {"repo": demo_workspace, "path": "app/db/users.py", "start": 15, "end": 16})
+    assert text.splitlines()[0].startswith("15: ") and "SELECT * FROM users" in text
+
+
+@pytest.mark.parametrize("path", ["../../etc/passwd", "..\\..\\Windows\\win.ini", "/etc/passwd"])
+def test_repo_mcp_rejects_path_traversal(demo_workspace, path):
+    with pytest.raises(MCPToolError):
+        mcp_client.call("repo", "read_file", {"repo": demo_workspace, "path": path})
+
+
+def test_repo_mcp_rejects_workspace_escape():
+    with pytest.raises(MCPToolError):
+        mcp_client.call("repo", "list_files", {"repo": "../.."})
+
+
+def test_repo_mcp_rejects_bad_refs():
+    with pytest.raises(MCPToolError):
+        mcp_client.call("repo", "clone_repo", {"source": "https://github.com/x/y.git", "ref": "--upload-pack=evil"})
+
+
+def test_run_bandit_output_maps_to_findings(demo_workspace):
+    out = mcp_client.call("analysis", "run_bandit", {"repo": demo_workspace})
+    assert out["status"]["status"] == "ok"
+    findings = [Finding.model_validate(x) for x in out["findings"]]
+    assert any(x.rule_id == "B608" and x.cwe == "CWE-89" and x.file_path == "app/db/users.py" for x in findings)
+    assert all(x.evidence for x in findings)
+
+
+def test_analysis_tools_normalise_everything(demo_workspace):
+    out = mcp_client.call("analysis", "run_all", {"repo": demo_workspace})
+    tools = {s["tool"]: s["status"] for s in out["status"]}
+    assert tools["bandit"] == "ok" and tools["ruff"] == "ok" and tools["codeguardian-rules"] == "ok"
+    rules = {f["rule_id"] for f in out["findings"]}
+    assert {"SECRET", "B301", "DEP-VULN", "CG-B001", "CG-B002", "CG-B003", "B006"} <= rules
+    for raw in out["findings"]:
+        Finding.model_validate(raw)
+
+
+def test_github_mcp_simulated_without_credentials():
+    res = mcp_client.call("github", "submit_review", {"owner": "o", "repo": "r", "number": 1, "event": "APPROVE", "body": "ok"})
+    assert res["simulated"] is True
+    with pytest.raises(MCPToolError):
+        mcp_client.call("github", "submit_review", {"owner": "o", "repo": "r", "number": 1, "event": "MERGE", "body": "x"})
+
+
+def test_rag_retrieval_quality():
+    import json
+    from pathlib import Path
+
+    from rag.retrieve import retrieve
+
+    queries = json.loads((Path(__file__).resolve().parent.parent / "rag" / "eval_queries.json").read_text())
+    hits = sum(q["expect"] in [h["cwe_id"] for h in retrieve(q["query"], k=5)] for q in queries)
+    assert hits >= 9  # Phase 4 checkpoint: at least 9 of 10
+    top = retrieve("How should SQL queries be built safely in Python?", k=3)
+    assert all(h["source"] for h in top)

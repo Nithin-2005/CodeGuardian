@@ -1,0 +1,56 @@
+rules:
+  - id: python-sql-fstring
+    languages: [python]
+    severity: ERROR
+    message: SQL statement built with an f-string or concatenation and passed to execute()
+    metadata: {codeguardian_rule: B608, cwe: CWE-89, title: "SQL injection through string-built query"}
+    pattern-either:
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute("..." + $X, ...)
+      - pattern: $CUR.execute("..." % $X, ...)
+  - id: python-os-system-dynamic
+    languages: [python]
+    severity: ERROR
+    message: os.system called with a dynamic string
+    metadata: {codeguardian_rule: B605, cwe: CWE-78, title: "OS command injection (os.system)"}
+    patterns:
+      - pattern: os.system($CMD)
+      - pattern-not: os.system("...")
+  - id: python-pickle-loads
+    languages: [python]
+    severity: ERROR
+    message: pickle.loads on data that may be untrusted
+    metadata: {codeguardian_rule: B301, cwe: CWE-502, title: "Insecure deserialisation with pickle"}
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+  - id: js-eval
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: eval() on dynamic input
+    metadata: {codeguardian_rule: B307, cwe: CWE-95, title: "Use of eval() on dynamic input"}
+    patterns:
+      - pattern: eval($X)
+      - pattern-not: eval("...")
+  - id: js-child-process-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: child_process.exec with a dynamic command
+    metadata: {codeguardian_rule: B605, cwe: CWE-78, title: "OS command injection (child_process.exec)"}
+    patterns:
+      - pattern: $CP.exec($CMD, ...)
+      - pattern-not: $CP.exec("...", ...)
+  - id: js-sql-template
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: SQL built with template literal passed to query()
+    metadata: {codeguardian_rule: B608, cwe: CWE-89, title: "SQL injection through template literal"}
+    pattern: $DB.query(`...${$X}...`, ...)
+  - id: js-innerhtml
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Assignment to innerHTML with dynamic content
+    metadata: {codeguardian_rule: B703, cwe: CWE-79, title: "Cross-site scripting via innerHTML"}
+    patterns:
+      - pattern: $EL.innerHTML = $X
+      - pattern-not: $EL.innerHTML = "..."

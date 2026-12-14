@@ -1,0 +1,10 @@
+{
+  "id": "pr04_smell_only",
+  "number": 104,
+  "title": "Add pagination helper",
+  "description": "Clean helper with one unused import (code smell, warning only).",
+  "expected": "APPROVE",
+  "files": {
+    "app/utils/pagination.py": "\"\"\"Pagination helpers.\"\"\"\nimport math\n\nfrom app.config import PAGE_SIZE\n\n\ndef page_bounds(page, page_size=PAGE_SIZE):\n    \"\"\"Return the (offset, limit) pair for a 1-based page number.\"\"\"\n    page = max(1, int(page))\n    return (page - 1) * page_size, page_size\n"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pr05_insecure_deserialisation",
+  "number": 105,
+  "title": "Restore carts from upload",
+  "description": "Loads uploaded cart files with pickle.",
+  "expected": "BLOCK",
+  "files": {
+    "app/services/cart_restore.py": "\"\"\"Restore a saved cart uploaded by the customer.\"\"\"\nimport pickle\n\nfrom flask import request\n\n\ndef restore_cart():\n    upload = request.files[\"cart\"]\n    return pickle.loads(upload.read())\n"
+  }
+}

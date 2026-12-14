@@ -1,0 +1,10 @@
+{
+  "id": "pr01_sql_injection",
+  "number": 101,
+  "title": "Add user search by email",
+  "description": "Adds a search endpoint helper that builds SQL with an f-string.",
+  "expected": "BLOCK",
+  "files": {
+    "app/db/search.py": "\"\"\"User search.\"\"\"\nimport sqlite3\n\nfrom app.config import DB_PATH\n\n\ndef search_by_email(email):\n    with sqlite3.connect(DB_PATH) as conn:\n        cursor = conn.cursor()\n        cursor.execute(f\"SELECT id, name FROM users WHERE email = '{email}'\")\n        return cursor.fetchall()\n"
+  }
+}

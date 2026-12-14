@@ -1,0 +1,16 @@
+# Shared runtime for every CodeGuardian service (pinned; update together)
+fastapi==0.162.5
+starlette==1.10.0
+uvicorn==0.54.0
+pydantic==2.14.3
+httpx==0.28.1
+mcp==2.3.0
+openai==3.68.0
+langchain-core==1.9.4
+langchain-openai==1.8.9
+azure-identity==1.27.1
+azure-cosmos==4.17.1
+azure-storage-blob==12.31.1
+azure-search-documents==12.1.0
+azure-keyvault-secrets==4.12.0
+Jinja2==3.1.6

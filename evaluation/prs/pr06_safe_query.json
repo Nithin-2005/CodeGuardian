@@ -1,0 +1,10 @@
+{
+  "id": "pr06_safe_query",
+  "number": 106,
+  "title": "Order lookup with parameterised query",
+  "description": "Uses placeholders and a context-managed connection.",
+  "expected": "APPROVE",
+  "files": {
+    "app/db/lookup.py": "\"\"\"Order lookup.\"\"\"\nimport sqlite3\nfrom contextlib import closing\n\nfrom app.config import DB_PATH\n\n\ndef order_by_reference(reference):\n    \"\"\"Fetch one order by its public reference using a bound parameter.\"\"\"\n    with closing(sqlite3.connect(DB_PATH)) as conn:\n        cursor = conn.execute(\"SELECT id, status FROM orders WHERE reference = ?\", (reference,))\n        return cursor.fetchone()\n"
+  }
+}

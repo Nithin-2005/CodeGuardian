@@ -1,0 +1,28 @@
+id,file,line,category,severity,cwe,description
+GT-01,app/config.py,7,vulnerability,critical,CWE-798,Hard-coded AWS access key
+GT-02,app/config.py,8,vulnerability,critical,CWE-798,Hard-coded database password
+GT-03,app/db/users.py,15,vulnerability,critical,CWE-89,SQL injection via % string formatting
+GT-04,app/db/orders.py,12,vulnerability,critical,CWE-89,SQL injection via f-string (status and ORDER BY)
+GT-05,app/utils/system.py,10,vulnerability,critical,CWE-78,Command injection via os.system concatenation
+GT-06,app/utils/system.py,14,vulnerability,critical,CWE-78,Command injection via subprocess shell=True f-string
+GT-07,app/services/session.py,12,vulnerability,critical,CWE-502,Insecure deserialisation of cookie with pickle
+GT-08,app/db/users.py,33,vulnerability,major,CWE-327,MD5 used for password hashing
+GT-09,requirements.txt,2,vulnerability,major,CWE-1395,Vulnerable dependency PyYAML 5.3.1 (CVE-2020-14343)
+GT-10,app/services/session.py,17,bug,major,CWE-476,None dereference of dict.get() result
+GT-11,app/db/orders.py,25,bug,major,CWE-193,Off-by-one loop bound range(len(items) + 1)
+GT-12,app/services/session.py,21,bug,major,CWE-772,File handle never closed (resource leak)
+GT-13,app/db/users.py,37,bug,major,CWE-404,SQLite connection never closed (resource leak)
+GT-14,app/services/cart.py,4,bug,major,CWE-1188,Mutable default argument shared between calls
+GT-15,app/db/orders.py,32,bug,major,CWE-369,Division by len(orders) without empty check
+GT-16,app/services/cart.py,9,code_smell,info,CWE-1064,Too many parameters (8)
+GT-17,app/services/cart.py,19,code_smell,info,CWE-1121,High cyclomatic complexity in checkout()
+GT-18,app/services/cart.py,19,code_smell,info,,Long function checkout() (50+ lines)
+GT-19,app/services/cart.py,30,code_smell,info,CWE-1124,Deeply nested code in checkout()
+GT-20,app/reports/export.py,4,code_smell,info,,Unused import json
+GT-21,app/reports/export.py,5,code_smell,minor,,Wildcard import from os.path
+GT-22,app/reports/export.py,19,code_smell,info,CWE-1041,Duplicated code (export_customers_csv == export_orders_csv)
+GT-23,app/reports/export.py,28,code_smell,info,,Poor naming (fn a b)
+GT-24,app/reports/export.py,33,code_smell,minor,,Global statement mutating module state
+GT-25,app/reports/export.py,35,code_smell,info,CWE-563,Unused local variable timestamp
+GT-26,app/reports/export.py,42,code_smell,minor,CWE-396,Bare except swallows all errors
+GT-27,app/reports/export.py,48,code_smell,minor,CWE-561,Unreachable code after return

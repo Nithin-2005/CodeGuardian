@@ -1,0 +1,14 @@
+[project]
+name = "codeguardian-ai"
+version = "1.0.0"
+description = "Agentic AI code review, vulnerability scanning and pull-request security gate on Microsoft Azure"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 130
+target-version = "py311"
+extend-exclude = ["evaluation/seeded_repo", "evaluation/prs", ".data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "I"]
+ignore = ["E501", "B008"]

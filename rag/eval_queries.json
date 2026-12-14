@@ -1,0 +1,12 @@
+[
+  {"query": "How should SQL queries be built safely in Python?", "expect": "CWE-89"},
+  {"query": "How do I run a shell command with user input safely?", "expect": "CWE-78"},
+  {"query": "Is it safe to unpickle data from a cookie?", "expect": "CWE-502"},
+  {"query": "How should passwords be hashed?", "expect": "CWE-327"},
+  {"query": "Where should API keys and database passwords be stored?", "expect": "CWE-798"},
+  {"query": "Can I use the random module to generate reset tokens?", "expect": "CWE-330"},
+  {"query": "mutable default argument list shared between calls", "expect": "CWE-1188"},
+  {"query": "What is the policy for vulnerable dependencies?", "expect": "CWE-1395"},
+  {"query": "Is a bare except allowed by our standards?", "expect": "CWE-396"},
+  {"query": "How do I prevent path traversal when opening user files?", "expect": "CWE-22"}
+]

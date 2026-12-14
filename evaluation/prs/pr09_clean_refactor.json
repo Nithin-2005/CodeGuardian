@@ -1,0 +1,10 @@
+{
+  "id": "pr09_clean_refactor",
+  "number": 109,
+  "title": "Extract currency formatting",
+  "description": "Small, clean, well-named helper.",
+  "expected": "APPROVE",
+  "files": {
+    "app/reports/formatting.py": "\"\"\"Formatting helpers for reports.\"\"\"\n\n\ndef format_currency(amount, currency=\"GBP\"):\n    \"\"\"Format an amount with two decimals and the currency code.\"\"\"\n    return f\"{amount:,.2f} {currency}\"\n"
+  }
+}

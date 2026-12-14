@@ -1,0 +1,15 @@
+{
+  "_comment": "Offline fallback advisory snapshot used when pip-audit cannot reach PyPI/OSV (egress-restricted analysis container). pip-audit is preferred when available.",
+  "pyyaml": [{"id": "CVE-2020-14343", "fixed": "5.4", "summary": "Arbitrary code execution via full_load / FullLoader on untrusted YAML."}],
+  "requests": [{"id": "CVE-2023-32681", "fixed": "2.31.0", "summary": "Proxy-Authorization header leaked to destination servers on redirect."}],
+  "urllib3": [{"id": "CVE-2023-45803", "fixed": "1.26.18", "summary": "Request body not stripped on 303 redirects."}],
+  "jinja2": [{"id": "CVE-2024-22195", "fixed": "3.1.3", "summary": "XSS via the xmlattr filter."}],
+  "flask": [{"id": "CVE-2023-30861", "fixed": "2.2.5", "summary": "Session cookie may be cached and shared between clients behind some proxies."}],
+  "werkzeug": [{"id": "CVE-2023-46136", "fixed": "2.3.8", "summary": "Denial of service via crafted multipart data."}],
+  "django": [{"id": "CVE-2023-36053", "fixed": "3.2.20", "summary": "ReDoS in EmailValidator / URLValidator."}],
+  "pillow": [{"id": "CVE-2023-50447", "fixed": "10.2.0", "summary": "Arbitrary code execution via PIL.ImageMath.eval."}],
+  "cryptography": [{"id": "CVE-2023-50782", "fixed": "42.0.0", "summary": "Bleichenbacher timing oracle in RSA decryption."}],
+  "sqlalchemy": [{"id": "CVE-2019-7164", "fixed": "1.3.0", "summary": "SQL injection via order_by parameter."}],
+  "paramiko": [{"id": "CVE-2023-48795", "fixed": "3.4.0", "summary": "Terrapin prefix truncation attack on SSH."}],
+  "lxml": [{"id": "CVE-2021-43818", "fixed": "4.6.5", "summary": "HTML Cleaner allows XSS via crafted SVG/script content."}]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pr02_docs_only",
+  "number": 102,
+  "title": "Docs: describe local setup",
+  "description": "Documentation-only change.",
+  "expected": "APPROVE",
+  "files": {
+    "README.md": "# Acme Shop (seeded test repository)\n\nRun `flask --app app.routes run` for local development.\n"
+  }
+}

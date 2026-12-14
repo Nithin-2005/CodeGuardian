@@ -1,0 +1,1 @@
+"""Acme Shop sample application."""

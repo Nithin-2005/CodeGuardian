@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeGuardian AI report - {{ es.repository }}</title>
+<style>
+  :root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc; --brand:#2563eb;
+          --critical:#b91c1c; --major:#c2410c; --minor:#a16207; --info:#475569; --ok:#15803d; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 14px/1.55 "Segoe UI", system-ui, -apple-system, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background: linear-gradient(120deg,#0f172a,#1e3a8a); color:#fff; padding:32px 48px; }
+  header h1 { margin:0 0 4px; font-size:26px; letter-spacing:-.01em; }
+  header .sub { color:#cbd5e1; }
+  main { max-width:1100px; margin:0 auto; padding:24px 32px 64px; }
+  section { background:#fff; border:1px solid var(--line); border-radius:12px; padding:20px 24px; margin:18px 0; }
+  h2 { font-size:18px; margin:0 0 12px; }
+  h3 { font-size:15px; margin:0; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .kpi { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .kpi .v { font-size:24px; font-weight:700; }
+  .kpi .l { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#f1f5f9; font-weight:600; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; color:#fff; }
+  .critical { background:var(--critical);} .major{background:var(--major);} .minor{background:var(--minor);} .info{background:var(--info);}
+  .risk-Critical{color:var(--critical);} .risk-High{color:var(--major);} .risk-Medium{color:var(--minor);} .risk-Low{color:var(--ok);}
+  .finding { border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin:12px 0; page-break-inside:avoid; }
+  .finding .meta { color:var(--muted); font-size:12px; margin:4px 0 8px; }
+  pre { background:#0f172a; color:#e2e8f0; padding:10px 12px; border-radius:8px; overflow:auto; font: 12px/1.45 Consolas, monospace; white-space:pre-wrap; }
+  .tag { display:inline-block; font-size:11px; border:1px solid var(--line); border-radius:6px; padding:0 6px; margin-right:4px; color:var(--muted); }
+  .muted { color:var(--muted); }
+  .gate-BLOCK{color:var(--critical); font-weight:700;} .gate-APPROVE,.gate-APPROVE_WITH_WARNINGS{color:var(--ok); font-weight:700;}
+  ul { margin:6px 0; padding-left:20px; }
+  @media print { body{background:#fff;} section{border:none; padding:8px 0;} header{padding:16px;} }
+</style>
+</head>
+<body>
+<header>
+  <div style="font-size:12px;letter-spacing:.12em;color:#93c5fd;">CODEGUARDIAN AI · SECURITY & QUALITY REPORT</div>
+  <h1>{{ es.repository }}</h1>
+  <div class="sub">Branch/ref <b>{{ es.branch }}</b> · commit <code>{{ es.commit }}</code> · {{ es.mode|upper }} scan · {{ es.scan_date[:19].replace('T',' ') }} UTC · scan {{ r.scan_id }}</div>
+</header>
+<main>
+<section>
+  <h2>1. Executive summary</h2>
+  <div class="grid">
+    <div class="kpi"><div class="l">Overall risk</div><div class="v risk-{{ es.overall_risk }}">{{ es.overall_risk }}</div></div>
+    <div class="kpi"><div class="l">Findings</div><div class="v">{{ es.total_findings }}</div></div>
+    <div class="kpi"><div class="l">Blocking</div><div class="v">{{ es.blocking_findings }}</div></div>
+    {% for s in ['critical','major','minor','info'] %}<div class="kpi"><div class="l">{{ s }}</div><div class="v"><span class="badge {{ s }}">{{ es.counts_by_severity[s] }}</span></div></div>{% endfor %}
+    {% if es.gate_result %}<div class="kpi"><div class="l">PR gate</div><div class="v gate-{{ es.gate_result }}">{{ es.gate_result.replace('_',' ') }}</div></div>{% endif %}
+  </div>
+  <p>{{ es.narrative }}</p>
+  <p class="muted">Model: {{ es.model }} · prompt {{ es.prompt_version }} · Categories: {% for k,v in es.counts_by_category.items() %}{{ k.replace('_',' ') }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+</section>
+
+<section>
+  <h2>2. Scope and method</h2>
+  <p>{{ r.scope.files_scanned }} files scanned, {{ r.scope.files_skipped|length }} skipped. {{ r.scope.candidates }} candidate findings produced; {{ r.scope.rejected_by_validation }} rejected by the Code Validation Agent.</p>
+  <p><b>Tools:</b> {{ r.scope.tools_used|join(', ') }}{% if r.scope.tools_unavailable %} · <span class="muted">not used: {% for t in r.scope.tools_unavailable %}{{ t.tool }} ({{ t.status }}){% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}</p>
+  <p><b>Knowledge sources (RAG):</b> {{ r.scope.knowledge_sources|join('; ') or 'disabled' }}</p>
+  <p><b>Limits:</b> {% for k,v in r.scope.limits.items() %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</p>
+  {% if r.scope.changed_files %}<p><b>Changed files in PR:</b> {{ r.scope.changed_files|join(', ') }}</p>{% endif %}
+  {% if r.scope.untrusted_instruction_markers %}<p><b>Untrusted instructions detected and ignored:</b>
+  {% for m in r.scope.untrusted_instruction_markers %}<span class="tag">{{ m.path }}:{{ m.line }}</span>{% endfor %}</p>{% endif %}
+</section>
+
+<section>
+  <h2>3. Findings overview</h2>
+  <table><tr><th>Severity</th>{% for c in ['vulnerability','bug','error','code_smell'] %}<th>{{ c.replace('_',' ') }}</th>{% endfor %}</tr>
+  {% for s, row in r.overview.matrix.items() %}<tr><td><span class="badge {{ s }}">{{ s }}</span></td>{% for c in ['vulnerability','bug','error','code_smell'] %}<td>{{ row[c] }}</td>{% endfor %}</tr>{% endfor %}</table>
+  <p style="margin-top:12px"><b>Change since last scan:</b> {{ r.overview.new }} new · {{ r.overview.existing }} existing · {{ r.overview.fixed }} fixed</p>
+  <h3 style="margin-top:12px">Top risky files</h3>
+  <table><tr><th>File</th><th>Findings</th><th>Risk score</th></tr>{% for f in r.overview.top_risky_files %}<tr><td>{{ f.file }}</td><td>{{ f.findings }}</td><td>{{ f.score }}</td></tr>{% endfor %}</table>
+</section>
+
+<section>
+  <h2>4. Detailed findings</h2>
+  {% for f in r.findings %}
+  <div class="finding">
+    <h3><span class="badge {{ f.severity }}">{{ f.severity }}</span> {{ f.report_id }}: {{ f.title }}</h3>
+    <div class="meta">{{ f.category.replace('_',' ')|capitalize }} · confidence {{ '%.2f'|format(f.confidence) }} · <b>{{ f.file_path }}</b>, lines {{ f.start_line }}–{{ f.end_line }} · {{ f.tool }}{% if f.rule_id %} / {{ f.rule_id }}{% endif %}
+      <span class="tag">{{ f.status }}</span>{% if f.cwe %}<span class="tag">{{ f.cwe }}</span>{% endif %}{% if f.owasp %}<span class="tag">{{ f.owasp }}</span>{% endif %}</div>
+    <pre>{{ f.evidence }}</pre>
+    <p>{{ f.explanation }}</p>
+    <p><b>Suggested fix:</b> {{ f.suggested_fix }}</p>
+    {% if f.fix_example %}<pre>{{ f.fix_example }}</pre>{% endif %}
+    {% if f.justification %}<p class="muted">Validation: {{ f.justification }}</p>{% endif %}
+    {% if f.sources %}<p class="muted">Sources: {{ f.sources|join(' · ') }}</p>{% endif %}
+  </div>
+  {% else %}<p>No findings.</p>{% endfor %}
+</section>
+
+<section>
+  <h2>5. Suppressed findings</h2>
+  {% if r.suppressed %}<table><tr><th>Finding</th><th>Location</th><th>Decision</th><th>By</th><th>When</th><th>Reason</th></tr>
+  {% for f in r.suppressed %}<tr><td>{{ f.title }}</td><td>{{ f.file_path }}:{{ f.start_line }}</td><td>{{ f.suppression }}</td><td>{{ f.suppressed_by }}</td><td>{{ (f.suppressed_at or '')[:19] }}</td><td>{{ f.suppression_reason }}</td></tr>{% endfor %}</table>
+  {% else %}<p class="muted">None.</p>{% endif %}
+</section>
+
+{% if r.ai_review_notes %}<section>
+  <h2>5b. AI review notes (advisory, unconfirmed)</h2>
+  <p class="muted">Suggestions from the LLM that no analyser corroborated. They are not counted as findings and never block a merge; review them manually.</p>
+  <table><tr><th>Note</th><th>Location</th><th>Suggestion</th></tr>
+  {% for a in r.ai_review_notes %}<tr><td>{{ a.title }}{% if a.cwe %} <span class="tag">{{ a.cwe }}</span>{% endif %}</td><td>{{ a.file_path }}:{{ a.start_line }}</td><td>{{ a.explanation }} <span class="muted">Fix: {{ a.suggested_fix }}</span></td></tr>{% endfor %}</table>
+</section>{% endif %}
+
+<section>
+  <h2>6. Dependency and secret scan</h2>
+  <h3>Vulnerable dependencies</h3>
+  {% if r.dependencies %}<ul>{% for d in r.dependencies %}<li><b>{{ d.title }}</b> ({{ d.file_path }}:{{ d.line }}) — {{ d.fix }}</li>{% endfor %}</ul>{% else %}<p class="muted">None detected.</p>{% endif %}
+  <h3>Detected secrets (masked)</h3>
+  {% if r.secrets %}<ul>{% for d in r.secrets %}<li><b>{{ d.title }}</b> — {{ d.file_path }}:{{ d.line }} <code>{{ d.evidence }}</code></li>{% endfor %}</ul>{% else %}<p class="muted">None detected.</p>{% endif %}
+</section>
+
+<section>
+  <h2>7. Code quality</h2>
+  <p>{{ r.code_quality.smell_count }} code smells · maintainability index {{ r.code_quality.maintainability_index }}/100</p>
+  <table><tr><th>Smell</th><th>Count</th></tr>{% for k,v in r.code_quality.by_rule.items() %}<tr><td>{{ k }}</td><td>{{ v }}</td></tr>{% endfor %}</table>
+</section>
+
+<section>
+  <h2>8. Recommendations</h2>
+  {% for label, key in [('Fix first','fix_first'),('Fix next','fix_next'),('Backlog','backlog')] %}
+  <h3>{{ label }}</h3>
+  {% if r.recommendations[key] %}<ul>{% for a in r.recommendations[key] %}<li>{{ a.action }} <span class="muted">({{ a.findings|join(', ') }})</span></li>{% endfor %}</ul>{% else %}<p class="muted">Nothing.</p>{% endif %}
+  {% endfor %}
+</section>
+
+<section>
+  <h2>9. Validation record</h2>
+  {% if r.validation %}
+  <p>Report Validation Agent (<b>{{ r.validation.validator }}</b>): <b>{{ r.validation.status|upper }}</b> on build attempt {{ r.build_attempt }}.</p>
+  <p class="muted">Checks: {{ r.validation.checks_performed|join(', ') }}</p>
+  {% for n in r.validation.judgement_notes %}<p class="muted">• {{ n }}</p>{% endfor %}
+  {% if r.validation.defects %}<ul>{% for d in r.validation.defects %}<li>{{ d.check }}: {{ d.message }}</li>{% endfor %}</ul>{% endif %}
+  {% else %}<p class="muted">Pending.</p>{% endif %}
+</section>
+
+<section>
+  <h2>Appendix</h2>
+  <p><b>Limitations</b></p><ul>{% for l in r.appendix.limitations %}<li>{{ l }}</li>{% endfor %}</ul>
+  {% if r.appendix.removed_by_report_validation %}<p><b>Removed by report validation</b></p><ul>{% for x in r.appendix.removed_by_report_validation %}<li>{{ x.title }} ({{ x.file_path }}) — {{ x.reason }}</li>{% endfor %}</ul>{% endif %}
+  <p class="muted">Configuration: {% for k,v in r.appendix.configuration.modes.items() %}{{ k }}: {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  <p class="muted">The raw JSON export of this report is available alongside this file (report.json).</p>
+</section>
+</main>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "id": "pr08_weak_crypto",
+  "number": 108,
+  "title": "Hash API keys before storage",
+  "description": "Uses MD5 to hash API keys (credentials).",
+  "expected": "BLOCK",
+  "files": {
+    "app/services/api_keys.py": "\"\"\"API key storage.\"\"\"\nimport hashlib\n\n\ndef hash_api_key(api_key):\n    \"\"\"Hash the customer API key before persisting it.\"\"\"\n    return hashlib.md5(api_key.encode()).hexdigest()\n"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "pr10_vulnerable_dependency",
+  "number": 110,
+  "title": "Pin requests for the payment client",
+  "description": "Pins a requests version with known CVEs.",
+  "expected": "BLOCK",
+  "files": {
+    "requirements.txt": "# Runtime dependencies (Flask is provided by the platform base image)\nPyYAML==6.0.2\nrequests==2.19.1\n"
+  }
+}

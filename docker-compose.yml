@@ -1,0 +1,70 @@
+# Local multi-service run (Phase 9 checkpoint): every agent and MCP server in its own
+# container; the orchestrator talks to agents over A2A and agents reach tools over MCP.
+#   docker compose up --build      ->  http://localhost:8000
+# Optional: copy .env.example to .env and fill Azure settings (AOAI_ENDPOINT, ...).
+x-common: &common
+  env_file:
+    - path: .env
+      required: false
+  environment: &env
+    DATA_DIR: /data
+    WORK_DIR: /work
+    REPO_MCP_URL: http://repo-mcp:8000
+    ANALYSIS_MCP_URL: http://analysis-mcp:8000
+    GITHUB_MCP_URL: http://github-mcp:8000
+    SCANNER_A2A_URL: http://scanner-agent:8000
+    VALIDATOR_A2A_URL: http://validator-agent:8000
+    REPORT_A2A_URL: http://report-agent:8000
+    REPORT_VALIDATOR_A2A_URL: http://report-validator-agent:8000
+    PRGATE_A2A_URL: http://pr-gate-agent:8000
+    A2A_INTERNAL_TOKEN: ${A2A_INTERNAL_TOKEN:-local-compose-signing-key}
+  volumes:
+    - cg-data:/data
+  restart: unless-stopped
+
+services:
+  orchestrator:
+    <<: *common
+    build: { context: ., dockerfile: services/orchestrator/Dockerfile }
+    ports: ["8000:8000"]
+    environment:
+      <<: *env
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-dev-webhook-secret}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+    depends_on: [scanner-agent, validator-agent, report-agent, report-validator-agent, pr-gate-agent, repo-mcp, github-mcp]
+
+  scanner-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/scanner_agent/Dockerfile }
+    depends_on: [repo-mcp, analysis-mcp]
+  validator-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/validator_agent/Dockerfile }
+    depends_on: [repo-mcp]
+  report-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/report_agent/Dockerfile }
+  report-validator-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/report_validator_agent/Dockerfile }
+    depends_on: [repo-mcp]
+  pr-gate-agent:
+    <<: *common
+    build: { context: ., dockerfile: services/pr_gate_agent/Dockerfile }
+    depends_on: [github-mcp]
+
+  repo-mcp:
+    <<: *common
+    build: { context: ., dockerfile: mcp_servers/repo_mcp/Dockerfile }
+    volumes: [cg-data:/data, cg-work:/work]
+  analysis-mcp:
+    <<: *common
+    build: { context: ., dockerfile: mcp_servers/analysis_mcp/Dockerfile }
+    volumes: [cg-data:/data, cg-work:/work:ro]
+  github-mcp:
+    <<: *common
+    build: { context: ., dockerfile: mcp_servers/github_mcp/Dockerfile }
+
+volumes:
+  cg-data:
+  cg-work:

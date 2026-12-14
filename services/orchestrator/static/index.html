@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeGuardian AI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l11 4v9c0 7-5 12-11 15C10 27 5 22 5 15V6z' fill='%23257de0'/%3E%3Cpath d='M11 16l4 4 7-8' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M16 2l11 4v9c0 7-5 12-11 15C10 27 5 22 5 15V6z" fill="#257de0"/><path d="M11 16l4 4 7-8" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/></svg>
+    <div><div class="brand-name">CodeGuardian AI</div><div class="brand-sub">Agentic code security</div></div>
+  </div>
+  <nav id="nav">
+    <a href="#/dashboard" data-route="dashboard"><span class="ico">◧</span>Dashboard</a>
+    <a href="#/new" data-route="new"><span class="ico">＋</span>New scan</a>
+    <a href="#/scans" data-route="scans"><span class="ico">≡</span>Scans &amp; reports</a>
+    <a href="#/prs" data-route="prs"><span class="ico">⑂</span>PR gate</a>
+    <a href="#/memory" data-route="memory"><span class="ico">◷</span>Memory &amp; feedback</a>
+    <a href="#/kb" data-route="kb"><span class="ico">⌕</span>Knowledge base</a>
+    <a href="#/evaluation" data-route="evaluation"><span class="ico">✓</span>Evaluation</a>
+    <a href="#/agents" data-route="agents"><span class="ico">⚙</span>Agents &amp; tools</a>
+  </nav>
+  <div class="mode-box" id="modeBox"></div>
+</aside>
+<main id="app"><div class="loading">Loading…</div></main>
+<div id="drawer" class="drawer" aria-hidden="true"><div class="drawer-inner" id="drawerInner"></div></div>
+<div id="tooltip" class="tooltip" role="tooltip"></div>
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
