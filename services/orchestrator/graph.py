@@ -317,10 +317,21 @@ def route_after_publish(s: ScanState) -> str:
 
 @node("human_review")
 def human_review(state: ScanState) -> dict:
-    progress.update(state["scan_id"], status="awaiting_review")
+    # The runner marks the run "awaiting_review" when the graph pauses here. Setting it in this node would
+    # flip a resumed run back to "awaiting_review", because LangGraph re-executes the node on resume.
     answer = interrupt({"scan_id": state["scan_id"], "question": "PR blocked. Approve override?",
                         "blocking": state["decision"].get("blocking", [])})
-    return {"override": answer if isinstance(answer, dict) else {"approve": False}}
+    answer = answer if isinstance(answer, dict) else {"approve": False}
+    if not answer.get("approve") and answer.get("user"):
+        # Record "Keep blocked" in the same audit trail as approvals, so every human decision is traceable.
+        from common.store import get_store
+
+        review = Override(scan_id=state["scan_id"], user=answer["user"],
+                          reason=answer.get("reason") or "Kept blocked by reviewer", approved=False)
+        get_store().upsert("overrides", {"id": state["scan_id"], "pk": state["repo_display"], **review.model_dump(),
+                                         "pr": state.get("pr"), "blocking": state["decision"].get("blocking", [])})
+        progress.update(state["scan_id"], review=review.model_dump())
+    return {"override": answer}
 
 
 def route_after_review(s: ScanState) -> str:

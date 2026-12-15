@@ -37,7 +37,12 @@ async function api(path, opts = {}) {
   }
   if (!res.ok) {
     let msg = res.statusText;
-    try { const j = await res.json(); msg = j.detail ? (typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail)) : msg; } catch (_) {}
+    try {
+      const j = await res.json();
+      if (typeof j.detail === "string") msg = j.detail;
+      else if (Array.isArray(j.detail)) msg = j.detail.map((d) => `${(d.loc || []).filter((p) => p !== "body").join(".") || "request"}: ${d.msg}`).join("; ");
+      else if (j.detail) msg = JSON.stringify(j.detail);
+    } catch (_) {}
     throw new Error(msg);
   }
   const ct = res.headers.get("content-type") || "";
@@ -387,14 +392,19 @@ async function prView(el, run, d) {
     ${dec.warnings?.length ? `<b>Warnings</b><ul>${dec.warnings.map((b) => `<li class="small">${esc(b)}</li>`).join("")}</ul>` : ""}
     <p class="small muted">Policy (section 4.4) is applied in code by the PR Gate Agent: any critical/major vulnerability, bug or error → BLOCK; minor/smells only → APPROVE with warnings; none → APPROVE; scan or report-validation failure → BLOCK (fail closed).</p>
     ${run.status === "awaiting_review" ? `<div class="card"><h2>Human override <span class="sub">authorised reviewers: ${esc((CONFIG?.override_users || []).join(", "))}</span></h2>
-      <div class="grid" style="gap:10px"><input id="ovUser" placeholder="Reviewer" value="${esc(localStorage.getItem("cg_user") || "")}"><textarea id="ovReason" style="min-height:80px" placeholder="Mandatory reason, e.g. 'False positive confirmed with security team; ticket SEC-123'"></textarea>
+      <div class="grid" style="gap:10px"><label class="small muted" for="ovUser">Reviewer</label><select id="ovUser">${(() => { const users = CONFIG?.override_users || [], last = localStorage.getItem("cg_user"); return users.map((u) => `<option${u === last ? " selected" : ""}>${esc(u)}</option>`).join(""); })()}</select><textarea id="ovReason" style="min-height:80px" placeholder="Mandatory reason, e.g. 'False positive confirmed with security team; ticket SEC-123'"></textarea>
       <div class="row"><button class="btn primary" id="ovBtn">Approve override</button><button class="btn" id="ovReject">Keep blocked</button></div></div></div>` : ""}
+    ${run.review ? `<div class="callout bad"><b>Kept blocked</b> by ${esc(run.review.user)} at ${esc(run.review.timestamp)}: ${esc(run.review.reason)}</div>` : ""}
     ${run.override ? `<div class="callout good"><b>Override recorded</b> by ${esc(run.override.user)} at ${esc(run.override.timestamp)}: ${esc(run.override.reason)}</div>` : ""}
   </div><div><b>GitHub ${run.pr?.simulated ? "(simulated: no credentials configured)" : ""}</b>
     ${actions.length ? actions.map((a) => `<div class="small" style="margin:8px 0"><span class="tag">${esc(a.action)}</span> ${a.conclusion ? pill(a.conclusion === "success" ? "ok" : "error", "check: " + a.conclusion) : ""}${a.event ? pill(a.event === "APPROVE" ? "ok" : "error", "review: " + a.event) : ""}</div>`).join("") : "<p class='muted small'>No GitHub actions recorded.</p>"}
     ${review ? `<div class="md">${esc(review.body)}</div>` : ""}</div></div>`;
   const send = async (approve) => {
     const user = document.getElementById("ovUser").value.trim(), reason = document.getElementById("ovReason").value.trim();
+    if (!user) return toast("Choose a reviewer first (no authorised reviewers are configured in OVERRIDE_USERS)");
+    if (approve && reason.length < 5) return toast("Give a reason (at least 5 characters) to approve an override");
+    if (!approve && reason && reason.length < 5) return toast("The reason must be at least 5 characters, or leave it empty");
+    localStorage.setItem("cg_user", user);
     try { await api(`/api/scans/${encodeURIComponent(run.id)}/override`, { method: "POST", body: JSON.stringify({ user, reason: reason || "Kept blocked by reviewer", approve }) }); toast("Decision recorded; resuming workflow"); setTimeout(route, 1500); }
     catch (e) { toast(e.message); }
   };
@@ -439,8 +449,8 @@ async function renderMemory() {
   <div class="card" style="margin-top:16px"><h2>Developer feedback</h2>${fb.length ? `<table><thead><tr><th>Finding</th><th>Repository</th><th>Decision</th><th>By</th><th>When</th><th>Reason</th><th></th></tr></thead><tbody>${fb.map((f) =>
     `<tr><td>${esc(f.finding_title)} <div class="small mono muted">${esc(f.file_path)}</div></td><td>${esc(f.repo)}</td><td>${pill(f.decision)}</td><td>${esc(f.user)}</td><td class="small muted">${esc((f.timestamp || "").slice(0, 19))}</td><td>${esc(f.reason)}</td>
     <td><button class="btn small danger" data-del="${esc(f.fingerprint)}" data-repo="${esc(f.repo)}">Remove</button></td></tr>`).join("")}</tbody></table>` : `<div class="empty">No feedback yet. Open a finding and mark it as a false positive.</div>`}</div>
-  <div class="card"><h2>Override audit trail</h2>${ov.length ? `<table><thead><tr><th>Scan</th><th>PR</th><th>Reviewer</th><th>Reason</th><th>When</th></tr></thead><tbody>${ov.map((o) =>
-    `<tr><td class="mono small"><a href="#/scans/${esc(o.scan_id)}">${esc(o.scan_id)}</a></td><td>${esc(o.pr?.title || "")}</td><td>${esc(o.user)}</td><td>${esc(o.reason)}</td><td class="small muted">${esc((o.timestamp || "").slice(0, 19))}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No overrides recorded.</div>`}</div>
+  <div class="card"><h2>Override audit trail</h2>${ov.length ? `<table><thead><tr><th>Scan</th><th>PR</th><th>Decision</th><th>Reviewer</th><th>Reason</th><th>When</th></tr></thead><tbody>${ov.map((o) =>
+    `<tr><td class="mono small"><a href="#/scans/${esc(o.scan_id)}">${esc(o.scan_id)}</a></td><td>${esc(o.pr?.title || "")}</td><td>${o.approved === false ? pill("error", "Kept blocked") : pill("ok", "Approved override")}</td><td>${esc(o.user)}</td><td>${esc(o.reason)}</td><td class="small muted">${esc((o.timestamp || "").slice(0, 19))}</td></tr>`).join("")}</tbody></table>` : `<div class="empty">No overrides recorded.</div>`}</div>
   <div class="card"><h2>Findings history <span class="sub">most recent 500</span></h2><div class="table-wrap"><table><thead><tr><th>Finding</th><th>Location</th><th>Severity</th><th>State</th><th>First seen</th><th>Last seen</th></tr></thead><tbody>${mem.findings.slice(0, 200).map((f) =>
     `<tr><td>${esc(f.title)}</td><td class="mono small">${esc(f.file_path)}:${f.start_line}</td><td>${sev(f.severity)}</td><td>${pill(f.state === "open" ? "existing" : "ok", f.state)}</td><td class="small muted">${esc((f.first_seen || "").slice(0, 16))}</td><td class="small muted">${esc((f.last_seen || "").slice(0, 16))}</td></tr>`).join("")}</tbody></table></div></div>`;
   document.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {

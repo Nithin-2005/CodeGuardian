@@ -130,6 +130,7 @@ class Override(BaseModel):
     scan_id: str
     user: str
     reason: str
+    approved: bool = True  # False: the reviewer confirmed the block ("Keep blocked")
     timestamp: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 

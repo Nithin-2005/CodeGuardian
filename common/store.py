@@ -72,15 +72,23 @@ class SqliteStore:
 
 
 class CosmosStore:
-    def __init__(self, endpoint: str, database: str):
+    def __init__(self, endpoint: str, database: str, key: str | None = None):
         from azure.cosmos import CosmosClient, PartitionKey
 
-        from .azure import credential
+        if key:
+            # Key auth (local development): the data plane may create the database and containers.
+            self._client = CosmosClient(endpoint, credential=key)
+            self._db = self._client.create_database_if_not_exists(database)
+            self._c = {name: self._db.create_container_if_not_exists(id=name, partition_key=PartitionKey(path="/pk"))
+                       for name in CONTAINERS}
+        else:
+            # Entra ID (managed identity): data-plane RBAC cannot create resources, so the database and
+            # containers are provisioned by infra/deploy.sh and only opened here.
+            from .azure import credential
 
-        self._client = CosmosClient(endpoint, credential=credential())
-        self._db = self._client.create_database_if_not_exists(database)
-        self._c = {name: self._db.create_container_if_not_exists(id=name, partition_key=PartitionKey(path="/pk"))
-                   for name in CONTAINERS}
+            self._client = CosmosClient(endpoint, credential=credential())
+            self._db = self._client.get_database_client(database)
+            self._c = {name: self._db.get_container_client(name) for name in CONTAINERS}
 
     def upsert(self, container: str, doc: dict) -> dict:
         doc = {**doc, "pk": str(doc.get("pk", ""))}
@@ -128,7 +136,7 @@ class CosmosStore:
 def get_store():
     s = get_settings()
     if s.cosmos_endpoint:
-        return CosmosStore(s.cosmos_endpoint, s.cosmos_db)
+        return CosmosStore(s.cosmos_endpoint, s.cosmos_db, s.cosmos_key)
     return SqliteStore(str(s.data_dir / "codeguardian.db"))
 
 

@@ -46,6 +46,7 @@ class Settings:
         # Cosmos DB
         self.cosmos_endpoint = _get("COSMOS_ENDPOINT")
         self.cosmos_db = _get("COSMOS_DB", "codeguardian")
+        self.cosmos_key = _get("COSMOS_KEY")  # local-dev fallback; Entra ID is used when empty
         # Storage
         self.blob_account_url = _get("BLOB_ACCOUNT_URL")
         self.report_container = _get("REPORT_CONTAINER", "reports")

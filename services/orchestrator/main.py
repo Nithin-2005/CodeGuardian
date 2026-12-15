@@ -225,7 +225,7 @@ def download_report(scan_id: str, name: str):
     try:
         data = reports.load(scan_id, name)
     except ValueError:
-        raise HTTPException(400, "invalid path")
+        raise HTTPException(400, "invalid path") from None
     if data is None:
         raise HTTPException(404, "report not found")
     media = {"json": "application/json", "html": "text/html; charset=utf-8", "pdf": "application/pdf"}[name.rsplit(".", 1)[-1]]
