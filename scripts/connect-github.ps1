@@ -70,7 +70,7 @@ if ($Stop) {
 if (-not $envVals["WEBHOOK_SECRET"]) { throw "Add WEBHOOK_SECRET=<random secret> to .env first." }
 $cloudflared = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
 if (-not $cloudflared) {
-    $guess = Get-ChildItem "$env:ProgramFiles*\cloudflared\cloudflared.exe", "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Cloudflare.cloudflared*\cloudflared.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    $guess = Get-ChildItem "$env:LOCALAPPDATA\Programs\cloudflared\cloudflared.exe", "$env:ProgramFiles*\cloudflared\cloudflared.exe", "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Cloudflare.cloudflared*\cloudflared.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($guess) { $cloudflared = $guess.FullName } else { throw "cloudflared is not installed. Run: winget install Cloudflare.cloudflared  (then open a new terminal)" }
 }
 
