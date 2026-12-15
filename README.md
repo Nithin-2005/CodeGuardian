@@ -131,6 +131,17 @@ were built together).
 6. **Metrics**: Dashboard KPIs (duration, block rate, validator rejection rate, tokens and cost per scan) and the Evaluation page.
 Bonus: *New scan → fault injection "always"* shows the report loop running twice and then failing closed. A blocked PR shows the human override.
 
+## Making a pull request (repeatable)
+`scripts/pr.ps1` can be run any number of times; it never reuses a branch name and always starts from GitHub's latest `main`.
+
+```powershell
+.\scripts\pr.ps1 -Message "Describe the change"   # commit on a new branch, push, print the PR link
+.\scripts\pr.ps1 -Message "Address review"        # on a branch with an open PR: adds to that PR
+.\scripts\pr.ps1 -Finish                          # after merge/close: back to an up-to-date main, tidy branches
+```
+It refuses to commit `.env`. If Windows blocks the script, run it as
+`powershell -ExecutionPolicy Bypass -File .\scripts\pr.ps1 -Message "..."`.
+
 ## Repository layout
 ```
 common/            shared schema (models.py), config, logging, MCP/A2A clients, memory, store, LLM
