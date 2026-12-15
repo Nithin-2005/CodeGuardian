@@ -46,7 +46,17 @@ $gh = @{ Authorization = "Bearer $token"; Accept = "application/vnd.github+json"
 $api = "https://api.github.com/repos/$owner/$repo"
 
 function Find-Hook {
-    $hooks = Invoke-RestMethod -Uri "$api/hooks" -Headers $gh
+    try {
+        $hooks = Invoke-RestMethod -Uri "$api/hooks" -Headers $gh
+    } catch {
+        $code = $_.Exception.Response.StatusCode.value__
+        if ($code -eq 403 -or $code -eq 404) {
+            throw ("Your GITHUB_TOKEN cannot manage webhooks (HTTP $code). On GitHub: Settings > Developer settings > " +
+                   "Personal access tokens > Fine-grained tokens > your token > Edit, set Repository permissions > " +
+                   "Webhooks to 'Read and write', click Update, then run this script again (the token value stays the same).")
+        }
+        throw
+    }
     return $hooks | Where-Object { $_.config.url -like "*/webhooks/github" } | Select-Object -First 1
 }
 
