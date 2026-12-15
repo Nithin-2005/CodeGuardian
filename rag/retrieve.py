@@ -91,10 +91,10 @@ def _azure_search(query: str, k: int, language: str | None, cwe_id: str | None) 
     from azure.search.documents import SearchClient
     from azure.search.documents.models import VectorizedQuery
 
-    from common.azure import credential, embed
+    from common.azure import embed, search_credential
 
     s = get_settings()
-    client = SearchClient(s.search_endpoint, s.search_index, credential())
+    client = SearchClient(s.search_endpoint, s.search_index, search_credential())
     filters = []
     if language:
         filters.append(f"(language eq '{language}' or language eq 'any')")

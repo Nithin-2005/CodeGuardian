@@ -43,6 +43,7 @@ class Settings:
         self.search_endpoint = _get("SEARCH_ENDPOINT")
         self.search_index = _get("SEARCH_INDEX", "codeguardian-kb")
         self.search_memory_index = _get("SEARCH_MEMORY_INDEX", "codeguardian-memory")
+        self.search_key = _get("SEARCH_KEY")  # local-dev fallback; Entra ID is used when empty
         # Cosmos DB
         self.cosmos_endpoint = _get("COSMOS_ENDPOINT")
         self.cosmos_db = _get("COSMOS_DB", "codeguardian")
@@ -76,6 +77,8 @@ class Settings:
         # Foundry
         self.foundry_project_endpoint = _get("FOUNDRY_PROJECT_ENDPOINT")
         self.foundry_agent_id = _get("FOUNDRY_AGENT_ID")
+        # Key for *calling* an existing agent (local dev); creating agents always needs Entra ID.
+        self.foundry_api_key = _get("FOUNDRY_API_KEY")
         # Limits
         self.max_files = int(_get("MAX_FILES", "400"))
         self.max_llm_files = int(_get("MAX_LLM_FILES", "8"))

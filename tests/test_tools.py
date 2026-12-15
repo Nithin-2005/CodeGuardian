@@ -99,3 +99,18 @@ def test_github_mcp_token_mode_uses_commit_status_and_comment_fallback(monkeypat
         assert review["event"] == "COMMENT" and "Changes requested" in calls[-1][2]["body"]
     finally:
         get_settings.cache_clear()
+
+
+def test_github_mcp_simulated_prs_never_call_github_even_with_a_token(monkeypatch):
+    from common.config import get_settings
+    from mcp_servers.github_mcp import server as gh
+
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    get_settings.cache_clear()
+    monkeypatch.setattr(gh, "_req", lambda *a, **k: (_ for _ in ()).throw(AssertionError("called GitHub")))
+    try:
+        assert gh.create_check_run("demo", "acme-shop", "sim1", simulate=True)["simulated"] is True
+        assert gh.update_check_run("demo", "acme-shop", 1, "failure", "t", "s", simulate=True)["simulated"] is True
+        assert gh.submit_review("demo", "acme-shop", 1, "REQUEST_CHANGES", "b", simulate=True)["simulated"] is True
+    finally:
+        get_settings.cache_clear()

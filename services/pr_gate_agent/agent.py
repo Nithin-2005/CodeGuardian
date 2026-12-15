@@ -54,15 +54,17 @@ def publish_result(payload: dict) -> dict:
     event = "APPROVE" if override else decision["review_event"]
     summary = _summary(decision, payload.get("report_url", ""), findings, override)
     actions = []
+    simulate = bool(pr.get("simulated"))  # test PRs do not exist on GitHub, even when credentials are set
     check_id = pr.get("check_run_id")
     if check_id:
         actions.append(mcp_client.call("github", "update_check_run", {
             "owner": owner, "repo": repo, "check_run_id": int(check_id), "conclusion": conclusion,
             "title": summary.splitlines()[0].removeprefix("## "), "summary": summary,
-            "annotations": _annotations([f for f in findings if f["severity"] in ("critical", "major", "minor")])},
-            caller=AGENT))
+            "annotations": _annotations([f for f in findings if f["severity"] in ("critical", "major", "minor")]),
+            "simulate": simulate}, caller=AGENT))
     actions.append(mcp_client.call("github", "submit_review", {"owner": owner, "repo": repo, "number": number,
                                                                "event": event, "body": summary,
-                                                               "commit_id": pr.get("head_sha", "")}, caller=AGENT))
+                                                               "commit_id": pr.get("head_sha", ""),
+                                                               "simulate": simulate}, caller=AGENT))
     return {"conclusion": conclusion, "review_event": event, "actions": actions,
             "simulated": any(isinstance(a, dict) and a.get("simulated") for a in actions)}

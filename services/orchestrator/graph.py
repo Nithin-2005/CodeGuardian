@@ -116,7 +116,9 @@ def prepare_repo(state: ScanState) -> dict:
     if state["mode"] == "pr" and pr and not pr.get("check_run_id"):
         try:  # webhook-triggered runs already have one; simulated / API-triggered runs create it here
             check = mcp_client.call("github", "create_check_run", {"owner": pr["owner"], "repo": pr["repo"],
-                                                                   "head_sha": pr.get("head_sha", "")}, caller="orchestrator")
+                                                                   "head_sha": pr.get("head_sha", ""),
+                                                                   "simulate": bool(pr.get("simulated"))},
+                                    caller="orchestrator")
             pr["check_run_id"] = check.get("id")
             progress.update(state["scan_id"], pr=pr)
         except Exception as exc:  # noqa: BLE001

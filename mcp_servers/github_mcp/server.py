@@ -163,13 +163,13 @@ def get_file_content(owner: str, repo: str, path: str, ref: str) -> str:
 
 
 @mcp.tool()
-def create_check_run(owner: str, repo: str, head_sha: str, details_url: str = "") -> dict:
+def create_check_run(owner: str, repo: str, head_sha: str, details_url: str = "", simulate: bool = False) -> dict:
     """Create the 'CodeGuardian AI' check run with status in_progress."""
     body = {"name": CHECK_NAME, "head_sha": head_sha, "status": "in_progress",
             "output": {"title": "CodeGuardian AI scan in progress", "summary": "Scanning changed files..."}}
     if details_url:
         body["details_url"] = details_url
-    if _simulated():
+    if simulate or _simulated():
         return _record("create_check_run", {"repo": f"{owner}/{repo}", **body})
     if _token_mode():
         if not head_sha:
@@ -181,13 +181,13 @@ def create_check_run(owner: str, repo: str, head_sha: str, details_url: str = ""
 
 @mcp.tool()
 def update_check_run(owner: str, repo: str, check_run_id: int, conclusion: str, title: str, summary: str,
-                     annotations: list[dict] | None = None) -> dict:
+                     annotations: list[dict] | None = None, simulate: bool = False) -> dict:
     """Complete the check run with success/failure, a summary and line annotations (max 50)."""
     if conclusion not in ("success", "failure", "neutral", "cancelled", "action_required"):
         raise ToolError("Invalid conclusion")
     body = {"status": "completed", "conclusion": conclusion,
             "output": {"title": title[:250], "summary": summary[:60000], "annotations": (annotations or [])[:50]}}
-    if _simulated():
+    if simulate or _simulated():
         return _record("update_check_run", {"repo": f"{owner}/{repo}", "check_run_id": check_run_id, **body})
     if _token_mode():
         st = _lookup_status(check_run_id)
@@ -199,14 +199,15 @@ def update_check_run(owner: str, repo: str, check_run_id: int, conclusion: str, 
 
 
 @mcp.tool()
-def submit_review(owner: str, repo: str, number: int, event: str, body: str, commit_id: str = "") -> dict:
+def submit_review(owner: str, repo: str, number: int, event: str, body: str, commit_id: str = "",
+                  simulate: bool = False) -> dict:
     """Submit a PR review: APPROVE or REQUEST_CHANGES (or COMMENT) with a summary body."""
     if event not in ("APPROVE", "REQUEST_CHANGES", "COMMENT"):
         raise ToolError("Invalid review event")
     payload = {"event": event, "body": body[:65000]}
     if commit_id:
         payload["commit_id"] = commit_id
-    if _simulated():
+    if simulate or _simulated():
         return _record("submit_review", {"repo": f"{owner}/{repo}", "number": number, **payload})
     try:
         return {"id": _req("POST", owner, repo, f"/pulls/{number}/reviews", write=True, json=payload).json()["id"]}
@@ -222,9 +223,9 @@ def submit_review(owner: str, repo: str, number: int, event: str, body: str, com
 
 
 @mcp.tool()
-def post_comment(owner: str, repo: str, number: int, body: str) -> dict:
+def post_comment(owner: str, repo: str, number: int, body: str, simulate: bool = False) -> dict:
     """Post a comment on the pull request conversation."""
-    if _simulated():
+    if simulate or _simulated():
         return _record("post_comment", {"repo": f"{owner}/{repo}", "number": number, "body": body[:65000]})
     return {"id": _req("POST", owner, repo, f"/issues/{number}/comments", write=True, json={"body": body[:65000]}).json()["id"]}
 

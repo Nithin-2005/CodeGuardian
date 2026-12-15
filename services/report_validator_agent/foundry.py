@@ -62,6 +62,22 @@ def setup_agent(repo_mcp_public_url: str | None = None, model: str | None = None
     return f"{agent.name}:{agent.version}"
 
 
+def _call_agent_with_key(agent_name: str, prompt: list[dict]) -> str:
+    """Invoke an existing agent through the project's Responses endpoint with an API key
+    (local development, e.g. Docker without Entra ID). Returns the agent's text output."""
+    import httpx
+
+    s = get_settings()
+    url = s.foundry_project_endpoint.rstrip("/") + "/openai/v1/responses"
+    resp = httpx.post(url, headers={"api-key": s.foundry_api_key},
+                      json={"input": prompt, "agent": {"name": agent_name, "type": "agent_reference"}}, timeout=120)
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Foundry agent call failed: HTTP {resp.status_code} {resp.text[:200]}")
+    data = resp.json()
+    return "".join(c.get("text", "") for item in data.get("output", []) if item.get("type") == "message"
+                   for c in item.get("content", []) if c.get("type") == "output_text")
+
+
 def validate_with_foundry(repo: str, report: dict) -> dict:
     """Call the Foundry-hosted agent. Returns {"status", "defects", "notes"}."""
     s = get_settings()
@@ -73,14 +89,16 @@ def validate_with_foundry(repo: str, report: dict) -> dict:
                                             "end_line", "evidence", "explanation", "suggested_fix", "cwe", "owasp")}
                      for f in report.get("findings", [])][:80],
     }
-    agent_name = s.foundry_agent_id or AGENT_NAME
-    with _client() as project:
-        openai = project.get_openai_client()
-        resp = openai.responses.create(
-            input=[{"role": "user", "content": "Validate this report:\n" + json.dumps(compact)}],
-            extra_body={"agent": {"name": agent_name.split(":")[0], "type": "agent_reference"}},
-        )
-    text = getattr(resp, "output_text", "") or ""
+    agent_name = (s.foundry_agent_id or AGENT_NAME).split(":")[0]
+    prompt = [{"role": "user", "content": "Validate this report:\n" + json.dumps(compact)}]
+    if s.foundry_api_key:
+        text = _call_agent_with_key(agent_name, prompt)
+    else:
+        with _client() as project:
+            openai = project.get_openai_client()
+            resp = openai.responses.create(input=prompt,
+                                           extra_body={"agent": {"name": agent_name, "type": "agent_reference"}})
+        text = getattr(resp, "output_text", "") or ""
     m = re.search(r"\{.*\}", text, re.S)
     data = json.loads(m.group(0)) if m else {"status": "defects", "defects": [{"check": "foundry", "message": "unparseable response"}]}
     data.setdefault("defects", [])

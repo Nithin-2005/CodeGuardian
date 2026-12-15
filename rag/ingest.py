@@ -113,7 +113,7 @@ def push_to_azure(chunks: list[dict], dimensions: int = 1536) -> None:
         VectorSearchProfile,
     )
 
-    from common.azure import credential, embed
+    from common.azure import embed, search_credential
 
     s = get_settings()
     fields = [
@@ -136,12 +136,12 @@ def push_to_azure(chunks: list[dict], dimensions: int = 1536) -> None:
         vector_search=VectorSearch(algorithms=[HnswAlgorithmConfiguration(name="hnsw")],
                                    profiles=[VectorSearchProfile(name="hnsw-profile", algorithm_configuration_name="hnsw")]),
     )
-    SearchIndexClient(s.search_endpoint, credential()).create_or_update_index(index)
-    client = SearchClient(s.search_endpoint, s.search_index, credential())
+    SearchIndexClient(s.search_endpoint, search_credential()).create_or_update_index(index)
+    client = SearchClient(s.search_endpoint, s.search_index, search_credential())
     for i in range(0, len(chunks), 16):
         batch = chunks[i:i + 16]
         vectors = embed([c["content"] for c in batch])
-        docs = [{**c, "content_vector": v} for c, v in zip(batch, vectors)]
+        docs = [{**c, "content_vector": v} for c, v in zip(batch, vectors, strict=True)]
         client.upload_documents(docs)
         log.info(f"uploaded {i + len(batch)}/{len(chunks)} chunks to {s.search_index}")
 

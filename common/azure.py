@@ -17,6 +17,16 @@ def credential():
                                   exclude_interactive_browser_credential=True)
 
 
+def search_credential():
+    """Azure AI Search: an API key for local development (SEARCH_KEY), otherwise Entra ID."""
+    s = get_settings()
+    if s.search_key:
+        from azure.core.credentials import AzureKeyCredential
+
+        return AzureKeyCredential(s.search_key)
+    return credential()
+
+
 def aoai_token_provider():
     from azure.identity import get_bearer_token_provider
 
