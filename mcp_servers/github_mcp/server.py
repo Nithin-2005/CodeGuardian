@@ -41,6 +41,41 @@ def _simulated() -> bool:
     return not (s.github_token or (s.github_app_id and s.github_private_key))
 
 
+def _token_mode() -> bool:
+    """A personal token, not a GitHub App. GitHub only lets Apps write check runs, so in this mode
+    the 'CodeGuardian AI' result is published as a commit status (also usable in branch protection)."""
+    s = get_settings()
+    return bool(s.github_token) and not (s.github_app_id and s.github_private_key)
+
+
+def _status_map() -> Path:
+    return get_settings().data_dir / "github_status_map.json"
+
+
+def _remember_status(sha: str, details_url: str) -> int:
+    path = _status_map()
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    status_id = int(sha[:12], 16)
+    data[str(status_id)] = {"sha": sha, "details_url": details_url}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return status_id
+
+
+def _lookup_status(status_id: int) -> dict:
+    path = _status_map()
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    if str(status_id) not in data:
+        raise ToolError("Unknown check id")
+    return data[str(status_id)]
+
+
+def _post_status(owner: str, repo: str, sha: str, state: str, description: str, details_url: str) -> None:
+    body = {"state": state, "context": CHECK_NAME, "description": description[:140]}
+    if details_url.startswith("https://"):  # GitHub only links to public URLs
+        body["target_url"] = details_url
+    _req("POST", owner, repo, f"/statuses/{sha}", write=True, json=body)
+
+
 def _record(action: str, payload: dict) -> dict:
     entry = {"ts": time.time(), "action": action, **payload}
     with _sim_log().open("a", encoding="utf-8") as fh:
@@ -136,6 +171,11 @@ def create_check_run(owner: str, repo: str, head_sha: str, details_url: str = ""
         body["details_url"] = details_url
     if _simulated():
         return _record("create_check_run", {"repo": f"{owner}/{repo}", **body})
+    if _token_mode():
+        if not head_sha:
+            raise ToolError("head_sha is required")
+        _post_status(owner, repo, head_sha, "pending", "Scanning changed files...", details_url)
+        return {"id": _remember_status(head_sha, details_url), "kind": "commit_status"}
     return {"id": _req("POST", owner, repo, "/check-runs", write=True, json=body).json()["id"]}
 
 
@@ -149,6 +189,11 @@ def update_check_run(owner: str, repo: str, check_run_id: int, conclusion: str, 
             "output": {"title": title[:250], "summary": summary[:60000], "annotations": (annotations or [])[:50]}}
     if _simulated():
         return _record("update_check_run", {"repo": f"{owner}/{repo}", "check_run_id": check_run_id, **body})
+    if _token_mode():
+        st = _lookup_status(check_run_id)
+        state = {"success": "success", "neutral": "success", "failure": "failure"}.get(conclusion, "error")
+        _post_status(owner, repo, st["sha"], state, title, st["details_url"])
+        return {"id": check_run_id, "conclusion": conclusion, "kind": "commit_status"}
     _req("PATCH", owner, repo, f"/check-runs/{check_run_id}", write=True, json=body)
     return {"id": check_run_id, "conclusion": conclusion}
 
@@ -163,7 +208,17 @@ def submit_review(owner: str, repo: str, number: int, event: str, body: str, com
         payload["commit_id"] = commit_id
     if _simulated():
         return _record("submit_review", {"repo": f"{owner}/{repo}", "number": number, **payload})
-    return {"id": _req("POST", owner, repo, f"/pulls/{number}/reviews", write=True, json=payload).json()["id"]}
+    try:
+        return {"id": _req("POST", owner, repo, f"/pulls/{number}/reviews", write=True, json=payload).json()["id"]}
+    except ToolError as exc:
+        # GitHub refuses APPROVE / REQUEST_CHANGES on your own pull request (a personal token acts as
+        # you). The decision is still enforced by the status check, so post the review as a comment.
+        if event == "COMMENT" or "422" not in str(exc):
+            raise
+        label = "Approved" if event == "APPROVE" else "Changes requested"
+        payload = {**payload, "event": "COMMENT", "body": f"**CodeGuardian AI decision: {label}**\n\n{body}"[:65000]}
+        return {"id": _req("POST", owner, repo, f"/pulls/{number}/reviews", write=True, json=payload).json()["id"],
+                "event": "COMMENT", "requested_event": event}
 
 
 @mcp.tool()

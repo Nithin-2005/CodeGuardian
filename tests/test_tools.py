@@ -65,3 +65,37 @@ def test_rag_retrieval_quality():
     assert hits >= 9  # Phase 4 checkpoint: at least 9 of 10
     top = retrieve("How should SQL queries be built safely in Python?", k=3)
     assert all(h["source"] for h in top)
+
+
+def test_github_mcp_token_mode_uses_commit_status_and_comment_fallback(monkeypatch):
+    """A personal token cannot write check runs or approve its own PR: fall back to a commit
+    status and a COMMENT review, keeping the decision visible and enforceable."""
+    from common.config import get_settings
+    from mcp_servers.github_mcp import server as gh
+
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    get_settings.cache_clear()
+    calls = []
+
+    class _Resp:
+        def json(self):
+            return {"id": 7}
+
+    def fake_req(method, owner, repo, path, write=False, **kw):
+        calls.append((method, path, kw.get("json", {})))
+        if path.endswith("/reviews") and kw["json"]["event"] != "COMMENT":
+            raise gh.ToolError("GitHub API 422: Can not request changes on your own pull request")
+        return _Resp()
+
+    monkeypatch.setattr(gh, "_req", fake_req)
+    try:
+        sha = "a" * 40
+        check = gh.create_check_run("o", "r", sha, "http://localhost:8000/#/scans/x")
+        assert check["kind"] == "commit_status" and calls[-1][:2] == ("POST", f"/statuses/{sha}")
+        assert calls[-1][2]["state"] == "pending" and "target_url" not in calls[-1][2]
+        gh.update_check_run("o", "r", check["id"], "failure", "Blocked", "summary")
+        assert calls[-1][2]["state"] == "failure" and calls[-1][2]["context"] == "CodeGuardian AI"
+        review = gh.submit_review("o", "r", 1, "REQUEST_CHANGES", "body", sha)
+        assert review["event"] == "COMMENT" and "Changes requested" in calls[-1][2]["body"]
+    finally:
+        get_settings.cache_clear()

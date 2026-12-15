@@ -50,7 +50,7 @@ class _FunctionVisitor:
                 self.check_off_by_one(node)
             if isinstance(node, ast.ClassDef) and node.name.lower() in MEANINGLESS_NAMES:
                 self.add("CG-S005", node, end=node.lineno, detail=f"Class name '{node.name}' does not describe its purpose.")
-        for body_hash, occurrences in self.bodies.items():
+        for occurrences in self.bodies.values():
             if len(occurrences) > 1:
                 first = occurrences[0]
                 for name, line in occurrences[1:]:
