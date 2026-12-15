@@ -130,13 +130,15 @@ if ($hook) {
 }
 
 Write-Host "4/4 Asking GitHub to send a test delivery..."
-Start-Sleep 5  # give the new tunnel address a moment to become reachable
-Invoke-RestMethod -Method Post -Uri "$api/hooks/$($hook.id)/pings" -Headers $gh | Out-Null
+# A new tunnel address can take ~30-60 s to become reachable from GitHub: retry the ping until it lands.
 $code = $null
-for ($i = 0; $i -lt 15 -and -not $code; $i++) {
-    Start-Sleep 2
+for ($attempt = 1; $attempt -le 8 -and $code -ne 202; $attempt++) {
+    Start-Sleep 10
+    Invoke-RestMethod -Method Post -Uri "$api/hooks/$($hook.id)/pings" -Headers $gh | Out-Null
+    Start-Sleep 4
     $last = Invoke-RestMethod -Uri "$api/hooks/$($hook.id)/deliveries?per_page=1" -Headers $gh | Select-Object -First 1
     if ($last -and $last.event -eq "ping") { $code = $last.status_code }
+    if ($code -ne 202) { Write-Host "    attempt $($attempt): GitHub got '$code', retrying..." }
 }
 if ($code -eq 202) {
     Write-Host "`nConnected. GitHub reached CodeGuardian AI (test delivery: HTTP $code)." -ForegroundColor Green

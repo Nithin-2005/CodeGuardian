@@ -114,3 +114,49 @@ def test_github_mcp_simulated_prs_never_call_github_even_with_a_token(monkeypatc
         assert gh.submit_review("demo", "acme-shop", 1, "REQUEST_CHANGES", "b", simulate=True)["simulated"] is True
     finally:
         get_settings.cache_clear()
+
+
+def test_github_mcp_opens_a_real_pull_request(monkeypatch):
+    """create_branch -> put_file -> create_pull_request call the right GitHub endpoints."""
+    from common.config import get_settings
+    from mcp_servers.github_mcp import server as gh
+
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    get_settings.cache_clear()
+    calls = []
+
+    class _Resp:
+        def __init__(self, data):
+            self._d = data
+
+        def json(self):
+            return self._d
+
+    def fake_req(method, owner, repo, path, write=False, **kw):
+        calls.append((method, path))
+        if path.startswith("/git/ref/heads/"):
+            return _Resp({"object": {"sha": "b" * 40}})
+        if method == "GET" and path.startswith("/contents/"):
+            raise gh.ToolError("GitHub API 404: Not Found")  # new file
+        if path.startswith("/contents/"):
+            return _Resp({"commit": {"sha": "c" * 40}})
+        if path == "/pulls":
+            return _Resp({"number": 3, "title": kw["json"]["title"], "html_url": "https://github.com/o/r/pull/3",
+                          "state": "open", "user": {"login": "me"},
+                          "head": {"sha": "c" * 40, "ref": kw["json"]["head"], "repo": {"clone_url": "https://github.com/o/r.git"}},
+                          "base": {"ref": "main"}})
+        return _Resp({})
+
+    monkeypatch.setattr(gh, "_req", fake_req)
+    try:
+        assert gh.create_branch("o", "r", "codeguardian/pr-1")["base_sha"] == "b" * 40
+        assert gh.put_file("o", "r", "codeguardian/pr-1", "app/x.py", "print(1)\n", "msg")["commit_sha"] == "c" * 40
+        pr = gh.create_pull_request("o", "r", "codeguardian/pr-1", "main", "Add x")
+        assert pr["number"] == 3 and pr["head_sha"] == "c" * 40 and pr["clone_url"].endswith("/o/r.git")
+        assert ("POST", "/git/refs") in calls and ("PUT", "/contents/app/x.py") in calls
+        with pytest.raises(gh.ToolError):
+            gh.put_file("o", "r", "b", "../etc/passwd", "x", "m")
+        with pytest.raises(gh.ToolError):
+            gh.create_branch("o", "r", "-bad")
+    finally:
+        get_settings.cache_clear()

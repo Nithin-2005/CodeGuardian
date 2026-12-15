@@ -396,7 +396,8 @@ async function prView(el, run, d) {
       <div class="row"><button class="btn primary" id="ovBtn">Approve override</button><button class="btn" id="ovReject">Keep blocked</button></div></div></div>` : ""}
     ${run.review ? `<div class="callout bad"><b>Kept blocked</b> by ${esc(run.review.user)} at ${esc(run.review.timestamp)}: ${esc(run.review.reason)}</div>` : ""}
     ${run.override ? `<div class="callout good"><b>Override recorded</b> by ${esc(run.override.user)} at ${esc(run.override.timestamp)}: ${esc(run.override.reason)}</div>` : ""}
-  </div><div><b>GitHub ${run.pr?.simulated ? "(simulated: no credentials configured)" : ""}</b>
+  </div><div><b>GitHub ${run.pr?.simulated ? "(simulated test PR: nothing is posted to GitHub)" : ""}</b>
+    ${run.pr?.html_url ? `<p class="small">Real pull request: <a href="${esc(run.pr.html_url)}" target="_blank" rel="noopener">${esc(run.pr.owner)}/${esc(run.pr.repo)}#${esc(run.pr.number)}</a>. The <b>CodeGuardian AI</b> status and the review are posted there when the scan finishes.</p>` : ""}
     ${actions.length ? actions.map((a) => `<div class="small" style="margin:8px 0"><span class="tag">${esc(a.action)}</span> ${a.conclusion ? pill(a.conclusion === "success" ? "ok" : "error", "check: " + a.conclusion) : ""}${a.event ? pill(a.event === "APPROVE" ? "ok" : "error", "review: " + a.event) : ""}</div>`).join("") : "<p class='muted small'>No GitHub actions recorded.</p>"}
     ${review ? `<div class="md">${esc(review.body)}</div>` : ""}</div></div>`;
   const send = async (approve) => {
@@ -423,9 +424,11 @@ async function renderPRs() {
       <li>Check run <b>CodeGuardian AI</b>: in_progress → success/failure with line annotations; review APPROVE / REQUEST_CHANGES.</li>
       <li>Enable branch protection on <code>main</code> requiring the <b>CodeGuardian AI</b> check.</li></ul>
       <p class="small muted">GitHub mode: ${esc(cfg?.modes?.github || "")}</p></div>
-    <div class="card"><h2>Custom PR <span class="sub">simulate changed files against the seeded repo</span></h2>
-      <input id="cpPath" value="app/db/new_feature.py" style="width:100%;margin-bottom:8px"><textarea id="cpBody" style="min-height:120px">import os\n\ndef run(cmd):\n    return os.system("echo " + cmd)\n</textarea>
-      <div class="row" style="margin-top:8px"><button class="btn primary" id="cpRun">Run PR scan</button></div></div>
+    <div class="card"><h2>New pull request <span class="sub">${cfg?.github_repo ? `opens a real PR on <b>${esc(cfg.github_repo)}</b>` : "GitHub not connected: simulated only"}</span></h2>
+      <input id="cpTitle" placeholder="Pull request title" value="Add command runner" style="width:100%;margin-bottom:8px">
+      <input id="cpPath" value="app/db/new_feature.py" style="width:100%;margin-bottom:8px" aria-label="File path"><textarea id="cpBody" style="min-height:120px" aria-label="File content">import os\n\ndef run(cmd):\n    return os.system("echo " + cmd)\n</textarea>
+      <div class="row" style="margin-top:8px">${cfg?.github_repo ? `<button class="btn primary" id="cpGitHub">Open PR on GitHub</button>` : ""}<button class="btn${cfg?.github_repo ? "" : " primary"}" id="cpRun">Simulate (demo repo)</button></div>
+      ${cfg?.github_repo ? `<div class="row" style="margin-top:14px;gap:8px"><span class="small muted">Scan an existing PR on ${esc(cfg.github_repo)}: #</span><input id="ghNum" type="number" min="1" style="width:90px" aria-label="PR number"><button class="btn small" id="ghScan">Scan PR</button></div>` : ""}</div>
   </div>
   <div class="card"><h2>10-PR test set <span class="sub">expected decision shown; run any scenario</span></h2><div class="grid g3">
     ${scen.map((s) => `<div class="scenario"><div class="row"><span class="mono small muted">#${s.number}</span>${pill(s.expected === "BLOCK" ? "BLOCK" : "APPROVE", "expect " + s.expected)}</div>
@@ -435,9 +438,28 @@ async function renderPRs() {
   document.querySelectorAll("[data-scen]").forEach((b) => (b.onclick = async () => {
     b.disabled = true; const r = await api("/api/prs/simulate", { method: "POST", body: JSON.stringify({ scenario: b.dataset.scen }) }); location.hash = `#/scans/${r.scan_id}`;
   }));
+  const prFiles = () => ({ [document.getElementById("cpPath").value.trim()]: document.getElementById("cpBody").value.replace(/\\n/g, "\n") });
+  const prTitle = () => document.getElementById("cpTitle").value.trim() || "Custom PR";
   document.getElementById("cpRun").onclick = async () => {
-    const files = { [document.getElementById("cpPath").value]: document.getElementById("cpBody").value.replace(/\\n/g, "\n") };
-    const r = await api("/api/prs/simulate", { method: "POST", body: JSON.stringify({ title: "Custom PR", files }) }); location.hash = `#/scans/${r.scan_id}`;
+    const r = await api("/api/prs/simulate", { method: "POST", body: JSON.stringify({ title: prTitle(), files: prFiles() }) }); location.hash = `#/scans/${r.scan_id}`;
+  };
+  const gh = document.getElementById("cpGitHub");
+  if (gh) gh.onclick = async () => {
+    if (prTitle().length < 3) return toast("Give the pull request a title");
+    gh.disabled = true; gh.textContent = "Opening PR on GitHub...";
+    try {
+      const r = await api("/api/prs/github", { method: "POST", body: JSON.stringify({ title: prTitle(), files: prFiles() }) });
+      toast(`Opened PR #${r.number} on GitHub; scanning it now`); location.hash = `#/scans/${r.scan_id}`;
+    } catch (e) { toast(e.message); gh.disabled = false; gh.textContent = "Open PR on GitHub"; }
+  };
+  const ghScan = document.getElementById("ghScan");
+  if (ghScan) ghScan.onclick = async () => {
+    const number = parseInt(document.getElementById("ghNum").value, 10);
+    if (!number) return toast("Enter the pull request number");
+    try {
+      const r = await api("/api/prs/github/scan", { method: "POST", body: JSON.stringify({ number }) });
+      toast(r.status === "already_scanning" ? `PR #${number} is already being scanned` : `Scanning PR #${number}`); location.hash = `#/scans/${r.scan_id}`;
+    } catch (e) { toast(e.message); }
   };
 }
 

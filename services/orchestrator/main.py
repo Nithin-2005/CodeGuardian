@@ -101,6 +101,7 @@ def config():
                                                   "report_retry_limit": s.report_retry_limit, "rag_top_k": s.rag_top_k},
             "prompt_version": s.prompt_version, "override_users": s.override_users,
             "webhook_configured": bool(s.webhook_secret), "public_base_url": s.public_base_url,
+            "github_repo": s.github_repo if (s.github_token or s.github_app_id) else "",
             "graph": graph.graph_mermaid()}
 
 
@@ -269,6 +270,75 @@ def simulate_pr(body: SimulatePRIn):
           "simulated": True}
     sid = runner.start_scan("demo", mode="pr", pr=pr, simulate_changes={"files": files}, label=f"PR #{number}: {title}")
     return {"scan_id": sid}
+
+
+class GitHubPRIn(BaseModel):
+    title: str = Field(min_length=3, max_length=200)
+    files: dict[str, str] = Field(min_length=1, max_length=20)
+    description: str = Field(default="", max_length=5000)
+
+
+class GitHubPRScanIn(BaseModel):
+    number: int = Field(gt=0)
+
+
+def _github_repo() -> tuple[str, str]:
+    s = get_settings()
+    if not s.github_token and not s.github_app_id:
+        raise HTTPException(409, "GitHub is not connected: add GITHUB_TOKEN (or a GitHub App) to .env")
+    if not s.github_repo or s.github_repo.count("/") != 1:
+        raise HTTPException(409, "Set GITHUB_REPO=owner/name in .env to choose where pull requests are opened")
+    owner, name = s.github_repo.split("/")
+    return owner, name
+
+
+def _github_call(tool: str, args: dict) -> dict:
+    try:
+        return mcp_client.call("github", tool, args, caller="orchestrator")
+    except Exception as exc:  # noqa: BLE001 - surface GitHub's reason (e.g. missing token permission)
+        msg = str(exc)
+        if "403" in msg:
+            msg += " (check the token's permissions: Contents and Pull requests need Read and write)"
+        raise HTTPException(502, f"GitHub {tool} failed: {msg[:400]}") from None
+
+
+def _start_github_pr_scan(info: dict, by: str) -> dict:
+    from services.orchestrator.webhook import claim_pr_scan
+
+    owner, name = info["owner"], info["repo"]
+    scan_id = f"pr-{owner}-{name}-{info['number']}-{info['head_sha'][:7]}".lower()
+    if not claim_pr_scan(owner, name, info["head_sha"], by):
+        return {"scan_id": scan_id, "pr_url": info.get("html_url"), "number": info["number"], "status": "already_scanning"}
+    pr = {k: info.get(k) for k in ("owner", "repo", "number", "head_sha", "head_ref", "base_ref", "title", "author",
+                                   "html_url")}
+    runner.start_scan(info["clone_url"], ref=info["head_sha"], mode="pr", pr=pr, scan_id=scan_id,
+                      label=f"PR #{info['number']}: {info.get('title', '')}")
+    return {"scan_id": scan_id, "pr_url": info.get("html_url"), "number": info["number"], "status": "started"}
+
+
+@app.post("/api/prs/github", status_code=202)
+def open_github_pr(body: GitHubPRIn):
+    """Open a real pull request on GITHUB_REPO with the given files, then scan it (result posted back to GitHub)."""
+    owner, name = _github_repo()
+    branch = f"codeguardian/pr-{time.strftime('%Y%m%d-%H%M%S')}"
+    _github_call("create_branch", {"owner": owner, "repo": name, "branch": branch, "base": "main"})
+    for path, content in body.files.items():
+        _github_call("put_file", {"owner": owner, "repo": name, "branch": branch, "path": path, "content": content,
+                                  "message": f"{body.title}: {path}"})
+    info = _github_call("create_pull_request", {
+        "owner": owner, "repo": name, "head": branch, "base": "main", "title": body.title,
+        "body": (body.description + "\n\n" if body.description else "") + "_Opened from CodeGuardian AI._"})
+    return _start_github_pr_scan(info, "ui:create")
+
+
+@app.post("/api/prs/github/scan", status_code=202)
+def scan_github_pr(body: GitHubPRScanIn):
+    """Scan an existing pull request on GITHUB_REPO by number (e.g. one opened directly on GitHub)."""
+    owner, name = _github_repo()
+    info = _github_call("get_pull_request", {"owner": owner, "repo": name, "number": body.number})
+    if info.get("state") != "open":
+        raise HTTPException(409, f"PR #{body.number} is {info.get('state')}; only open pull requests can be scanned")
+    return _start_github_pr_scan(info, "ui:scan")
 
 
 @app.get("/api/github/actions")

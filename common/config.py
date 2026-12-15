@@ -60,6 +60,7 @@ class Settings:
         self.github_private_key = _get("GITHUB_PRIVATE_KEY")
         self.github_token = _get("GITHUB_TOKEN")  # write-scoped token for checks/reviews
         self.github_read_token = _get("GITHUB_READ_TOKEN")  # read-only token for cloning
+        self.github_repo = _get("GITHUB_REPO")  # owner/name where the UI opens real pull requests
         self.public_base_url = _get("PUBLIC_BASE_URL", "http://localhost:8000")
         self.override_users = [u.strip() for u in _get("OVERRIDE_USERS", "admin").split(",") if u.strip()]
         # MCP servers (empty => in-process MCP over memory transport)

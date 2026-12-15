@@ -1,7 +1,7 @@
 """github-mcp: GitHub pull-request tools exposed over MCP.
 
 Tools: get_pr_files, get_pr_diff, get_file_content, create_check_run, update_check_run,
-submit_review, post_comment.
+submit_review, post_comment, get_pull_request, create_branch, put_file, create_pull_request.
 
 Auth: a GitHub App (GITHUB_APP_ID + GITHUB_PRIVATE_KEY, installation token minted per
 call) or a fine-grained token (GITHUB_TOKEN). Read tools may use GITHUB_READ_TOKEN so
@@ -10,8 +10,10 @@ write scope stays separate (least privilege). Without credentials the server run
 demonstrated end to end locally."""
 from __future__ import annotations
 
+import base64
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -228,6 +230,61 @@ def post_comment(owner: str, repo: str, number: int, body: str, simulate: bool =
     if simulate or _simulated():
         return _record("post_comment", {"repo": f"{owner}/{repo}", "number": number, "body": body[:65000]})
     return {"id": _req("POST", owner, repo, f"/issues/{number}/comments", write=True, json={"body": body[:65000]}).json()["id"]}
+
+
+def _pr_info(owner: str, repo: str, pr: dict) -> dict:
+    head_repo = (pr.get("head") or {}).get("repo") or {}
+    return {"owner": owner, "repo": repo, "number": pr["number"], "title": pr.get("title", ""),
+            "head_sha": pr["head"]["sha"], "head_ref": pr["head"]["ref"], "base_ref": pr["base"]["ref"],
+            "html_url": pr.get("html_url"), "state": pr.get("state"), "author": (pr.get("user") or {}).get("login"),
+            "clone_url": head_repo.get("clone_url") or f"https://github.com/{owner}/{repo}.git"}
+
+
+@mcp.tool()
+def get_pull_request(owner: str, repo: str, number: int) -> dict:
+    """Return a pull request's head/base refs, head SHA, title, state and URL."""
+    if _simulated():
+        raise ToolError("GitHub credentials not configured")
+    return _pr_info(owner, repo, _req("GET", owner, repo, f"/pulls/{int(number)}").json())
+
+
+@mcp.tool()
+def create_branch(owner: str, repo: str, branch: str, base: str = "main") -> dict:
+    """Create a branch from the tip of `base`."""
+    if _simulated():
+        raise ToolError("GitHub credentials not configured")
+    if not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", branch) or ".." in branch or branch.startswith(("-", "/")):
+        raise ToolError("Invalid branch name")
+    sha = _req("GET", owner, repo, f"/git/ref/heads/{base}").json()["object"]["sha"]
+    _req("POST", owner, repo, "/git/refs", write=True, json={"ref": f"refs/heads/{branch}", "sha": sha})
+    return {"branch": branch, "base": base, "base_sha": sha}
+
+
+@mcp.tool()
+def put_file(owner: str, repo: str, branch: str, path: str, content: str, message: str) -> dict:
+    """Create or update one text file on a branch (one commit). Returns the new commit SHA."""
+    if _simulated():
+        raise ToolError("GitHub credentials not configured")
+    path = path.strip().lstrip("/")
+    if not path or ".." in path.split("/") or path.startswith(".git/") or len(content) > 1_000_000:
+        raise ToolError("Invalid file path or content too large")
+    body = {"message": message[:200], "branch": branch, "content": base64.b64encode(content.encode()).decode()}
+    try:  # an existing file needs its blob SHA to be updated
+        body["sha"] = _req("GET", owner, repo, f"/contents/{path}", params={"ref": branch}).json()["sha"]
+    except ToolError:
+        pass
+    res = _req("PUT", owner, repo, f"/contents/{path}", write=True, json=body).json()
+    return {"path": path, "commit_sha": res["commit"]["sha"]}
+
+
+@mcp.tool()
+def create_pull_request(owner: str, repo: str, head: str, base: str, title: str, body: str = "") -> dict:
+    """Open a pull request from branch `head` into `base`."""
+    if _simulated():
+        raise ToolError("GitHub credentials not configured")
+    pr = _req("POST", owner, repo, "/pulls", write=True,
+              json={"title": title[:250], "head": head, "base": base, "body": body[:60000]}).json()
+    return _pr_info(owner, repo, pr)
 
 
 if __name__ == "__main__":

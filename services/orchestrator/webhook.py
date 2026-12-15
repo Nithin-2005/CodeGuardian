@@ -23,6 +23,13 @@ router = APIRouter()
 PR_ACTIONS = ("opened", "synchronize", "reopened")
 
 
+def claim_pr_scan(owner: str, repo: str, head_sha: str, by: str) -> bool:
+    """One scan per PR commit: the UI (which opens PRs itself) and the webhook both claim the head SHA;
+    whoever claims it first runs the scan."""
+    return get_store().insert_if_absent("deliveries", {"id": f"head-{owner}-{repo}-{head_sha}".lower(), "pk": "github",
+                                                       "by": by, "received_at": now_iso()})
+
+
 def verify_signature(secret: str, body: bytes, signature: str) -> bool:
     if not secret or not signature.startswith("sha256="):
         return False
@@ -51,6 +58,9 @@ async def github_webhook(req: Request):
     pr = payload["pull_request"]
     base_repo = pr["base"]["repo"]
     owner, name = base_repo["owner"]["login"], base_repo["name"]
+    if not claim_pr_scan(owner, name, pr["head"]["sha"], f"webhook:{delivery}"):
+        # The PR was opened from the CodeGuardian UI, which already started a scan for this commit.
+        return {"status": "already_scanning", "head_sha": pr["head"]["sha"]}
     info = {"owner": owner, "repo": name, "number": pr["number"], "head_sha": pr["head"]["sha"],
             "head_ref": pr["head"]["ref"], "base_ref": pr["base"]["ref"], "title": pr.get("title", ""),
             "author": (pr.get("user") or {}).get("login"), "html_url": pr.get("html_url"), "delivery": delivery}
