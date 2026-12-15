@@ -50,6 +50,7 @@ class Settings:
         # Storage
         self.blob_account_url = _get("BLOB_ACCOUNT_URL")
         self.report_container = _get("REPORT_CONTAINER", "reports")
+        self.blob_account_key = _get("BLOB_ACCOUNT_KEY")  # local-dev fallback; Entra ID is used when empty
         self.keyvault_url = _get("KEYVAULT_URL")
         self.managed_identity_client_id = _get("AZURE_CLIENT_ID")
         # GitHub

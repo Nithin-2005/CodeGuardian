@@ -1,7 +1,9 @@
-"""Report artefact storage: Azure Blob Storage (Entra ID auth) or local disk."""
+"""Report artefact storage: Azure Blob Storage (Entra ID, or an account key for local
+development) or local disk."""
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from pathlib import Path
 
 from .config import get_settings
@@ -15,13 +17,19 @@ def _check(*parts: str) -> None:
             raise ValueError("invalid report path component")
 
 
+@lru_cache(maxsize=1)
 def _container():
     from azure.storage.blob import BlobServiceClient
 
-    from .azure import credential
-
     s = get_settings()
-    client = BlobServiceClient(s.blob_account_url, credential=credential())
+    if s.blob_account_key:
+        # Shared-key auth for local development (e.g. Docker without az login).
+        cred = s.blob_account_key
+    else:
+        from .azure import credential
+
+        cred = credential()
+    client = BlobServiceClient(s.blob_account_url, credential=cred)
     container = client.get_container_client(s.report_container)
     if not container.exists():
         container.create_container()
