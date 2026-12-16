@@ -96,5 +96,17 @@ def _execute(scan_id: str, fn) -> None:
         duration = round(time.time() - started, 2) + (run.get("duration_s") or 0)
         progress.update(scan_id, usage=merged, trace=(run.get("trace") or []) + traces, duration_s=round(duration, 2),
                         finished_at=now_iso())
+        try:  # Prometheus: count each scan once (a resumed PR scan adds only its extra tokens)
+            from common import metrics
+
+            first = not run.get("metrics_recorded")
+            final = progress.get(scan_id) or {}
+            metrics.record_scan(final.get("mode", "full") if first else None, final.get("status") if first else None,
+                                duration if first else 0, final.get("decision") if first else None,
+                                final.get("counts") if first else None, usage.get("tokens", 0))
+            if first:
+                progress.update(scan_id, metrics_recorded=True)
+        except Exception as exc:  # noqa: BLE001 - metrics must never break a scan
+            log.warning(f"metrics not recorded for {scan_id}: {exc}")
         progress.forget(scan_id)
         correlation_id.reset(token)

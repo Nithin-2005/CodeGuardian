@@ -1,0 +1,24 @@
+# Prometheus for CodeGuardian AI (docker compose). Every service exposes GET /metrics on :8000.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: codeguardian
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["orchestrator:8000"]
+        labels: {tier: orchestrator}
+      - targets: ["scanner-agent:8000", "validator-agent:8000", "report-agent:8000",
+                  "report-validator-agent:8000", "pr-gate-agent:8000"]
+        labels: {tier: agent}
+      - targets: ["repo-mcp:8000", "analysis-mcp:8000", "github-mcp:8000"]
+        labels: {tier: mcp}
+
+  - job_name: cadvisor          # per-container CPU, memory, network
+    static_configs:
+      - targets: ["cadvisor:8080"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

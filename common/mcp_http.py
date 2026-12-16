@@ -20,4 +20,7 @@ def build_http_app(server, name: str):
         return JSONResponse({"status": "ok", "service": name})
 
     app.add_route("/health", health, methods=["GET"])
+    from . import metrics
+
+    metrics.install(app, name)
     return app

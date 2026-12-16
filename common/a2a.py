@@ -137,7 +137,10 @@ def execute(skills: dict[str, Callable[[dict], Any]], message: dict) -> dict:
 
 # ------------------------------------------------------------------ server
 def build_app(card: dict, skills: dict[str, Callable[[dict], Any]]):
+    from . import metrics
+
     app = FastAPI(title=card["name"], description=card["description"])
+    metrics.install(app, card["name"])
     tasks: dict[str, dict] = {}
 
     @app.get("/health")

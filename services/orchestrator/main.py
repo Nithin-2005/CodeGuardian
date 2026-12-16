@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
-from common import a2a, mcp_client, memory, reports  # noqa: E402
+from common import a2a, mcp_client, memory, metrics, reports  # noqa: E402
 from common.config import get_settings  # noqa: E402
 from common.models import Feedback  # noqa: E402
 from common.store import get_store  # noqa: E402
@@ -35,6 +35,7 @@ API_KEY = os.environ.get("CODEGUARDIAN_API_KEY", "")
 app = FastAPI(title="CodeGuardian AI", version="1.0.0",
               description="Agentic AI code review, vulnerability scanning and pull-request security gate.")
 app.include_router(webhook_router)
+metrics.install(app, "orchestrator")
 
 
 @app.middleware("http")

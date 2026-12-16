@@ -131,6 +131,21 @@ were built together).
 6. **Metrics**: Dashboard KPIs (duration, block rate, validator rejection rate, tokens and cost per scan) and the Evaluation page.
 Bonus: *New scan → fault injection "always"* shows the report loop running twice and then failing closed. A blocked PR shows the human override.
 
+## Monitoring (Prometheus + Grafana)
+`docker compose up -d` also starts **Prometheus**, **Grafana** and **cAdvisor**, so the whole stack (12 containers) runs in Docker.
+
+| | Address | Notes |
+|---|---|---|
+| Grafana | http://localhost:3000 | user `admin`, password `GRAFANA_ADMIN_PASSWORD` from `.env` |
+| Prometheus | http://localhost:9090 | *Status → Targets* shows all 11 scrape targets |
+
+- Every service (orchestrator, 5 agents, 3 MCP servers) exposes `GET /metrics` (`common/metrics.py`).
+- Grafana is provisioned automatically (`monitoring/grafana/`) with two dashboards imported from grafana.com, in the **CodeGuardian AI** folder:
+  - **Services**, from [FastAPI Observability (16110)](https://grafana.com/grafana/dashboards/16110): requests, latency (average and p99), 2xx/5xx rates, exceptions and in-flight requests per service. Pick the service in *Application Name*. Its two Loki log panels were removed, because this stack has no Loki.
+  - **Containers**, from [Cadvisor exporter (14282)](https://grafana.com/grafana/dashboards/14282): CPU, memory and network per container.
+- Business metrics are also in Prometheus: `codeguardian_scans_total`, `codeguardian_pr_decisions_total`, `codeguardian_findings_total`, `codeguardian_scan_duration_seconds`, `codeguardian_llm_tokens_total`.
+- cAdvisor must be v0.55 or later on Docker Desktop. Older versions cannot read containers stored by the containerd image store ("failed to identify the read-write layer ID").
+
 ## Making a pull request (repeatable)
 `scripts/pr.ps1` can be run any number of times; it never reuses a branch name and always starts from GitHub's latest `main`.
 
