@@ -9,8 +9,21 @@ analysis-mcp (Semgrep, Bandit, Ruff, Gitleaks and pip-audit, normalised to the F
 github-mcp (checks and reviews). **RAG** (Azure AI Search, with local BM25 as a fallback) grounds
 every finding in OWASP, CWE, the language guides and the organisation's standards.
 **Memory** (Cosmos DB, with SQLite as a fallback) stores findings history, developer feedback and
-override audits. **Azure OpenAI** provides reasoning, and the **Foundry Agent Service** can host
-the Report Validation Agent.
+override audits, and **Blob Storage** holds the reports. **Azure OpenAI** (gpt-4.1) provides
+reasoning, and the **Foundry Agent Service** can host the Report Validation Agent.
+
+**Monitoring and observability** run beside the app, in the same 19-container compose stack:
+* **Metrics:** every service exposes Prometheus metrics: HTTP traffic, scans, PR decisions,
+  findings, LLM calls, tokens and cost. cAdvisor adds per-container CPU and memory. Grafana shows
+  five dashboards: Platform Health, Agent Performance, LLM Usage and Cost, PR Gate and Quality, and
+  Errors and Logs.
+* **Logs:** every log line is JSON carrying the scan id and the OpenTelemetry trace id. Filebeat
+  ships it through Logstash into **Elasticsearch**, and **Kibana** shows it (the ELK stack). Each scan step also logs one
+  structured METRIC event (candidates, validated, decision, duration...), so filtering by scan_id shows the scan
+  step by step. Metricbeat copies key Prometheus metrics into Elasticsearch too, so Kibana has metrics as well.
+* **Traces:** every request is traced with OpenTelemetry across the A2A and MCP calls, and
+  **Jaeger** stores the spans in the same Elasticsearch. A trace id in any log line opens the full
+  cross-container trace.
 
 ## Key decisions
 1. **Deterministic evidence, LLM judgement.** Analysers find the evidence. The LLM explains,
@@ -27,7 +40,13 @@ the Report Validation Agent.
    the offline reasoner, BM25, SQLite, local disk, in-process MCP and A2A, and simulated GitHub. The
    full system therefore runs, and is tested, on a laptop with `pytest`. Configuration switches
    each piece to Azure.
-5. **Prompt-injection posture.** Repository text is wrapped as untrusted data in every prompt.
+5. **Observability by correlation, not by volume.** The same trace id appears in the trace
+   (Jaeger), in every log line, and in each HTTP access line that the services write while the
+   request is still being traced. Uvicorn's own access log is turned off, because it runs after the
+   trace has ended. MCP calls inject the `traceparent` header themselves, because the MCP SDK's HTTP
+   client is not auto-instrumented. Going from "error rate up" in Grafana to the failing log line
+   and its exact span takes three clicks.
+6. **Prompt-injection posture.** Repository text is wrapped as untrusted data in every prompt.
    Injection markers are detected, reported and ignored. Findings text never changes tool permissions.
 
 ## What worked

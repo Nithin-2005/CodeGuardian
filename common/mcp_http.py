@@ -23,4 +23,7 @@ def build_http_app(server, name: str):
     from . import metrics
 
     metrics.install(app, name)
+    from . import tracing
+
+    tracing.install(app, name)
     return app

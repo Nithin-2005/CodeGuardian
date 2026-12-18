@@ -1,0 +1,31 @@
+# Filebeat = the log-shipping agent. It tails the json-file logs Docker writes for every container,
+# adds container metadata (compose service name, image), and sends each line to Logstash.
+filebeat.inputs:
+  - type: filestream
+    id: docker-containers
+    paths: ["/var/lib/docker/containers/*/*.log"]
+    parsers:
+      - container: { stream: all, format: docker }
+    prospector.scanner.symlinks: true
+
+processors:
+  - add_docker_metadata:
+      host: "unix:///var/run/docker.sock"
+  # keep only this compose project, and not the ELK stack's own (very chatty) logs
+  - drop_event:
+      when:
+        or:
+          - not: { equals: { container.labels.com_docker_compose_project: "${COMPOSE_PROJECT:codeguardianai}" } }
+          - equals: { container.labels.com_docker_compose_service: "elasticsearch" }
+          - equals: { container.labels.com_docker_compose_service: "logstash" }
+          - equals: { container.labels.com_docker_compose_service: "kibana" }
+          - equals: { container.labels.com_docker_compose_service: "filebeat" }
+          - equals: { container.labels.com_docker_compose_service: "kibana-setup" }
+          - equals: { container.labels.com_docker_compose_service: "metricbeat" }
+
+output.logstash:
+  hosts: ["logstash:5044"]
+
+logging.level: warning
+logging.metrics.enabled: false
+http.enabled: false

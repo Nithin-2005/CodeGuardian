@@ -32,7 +32,12 @@ def _container():
     client = BlobServiceClient(s.blob_account_url, credential=cred)
     container = client.get_container_client(s.report_container)
     if not container.exists():
-        container.create_container()
+        from azure.core.exceptions import ResourceExistsError
+
+        try:
+            container.create_container()
+        except ResourceExistsError:
+            pass  # another scan thread created it first (parallel scans on a fresh storage account)
     return container
 
 

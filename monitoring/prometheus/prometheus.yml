@@ -3,6 +3,10 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# alert rules (http://localhost:9090/alerts); firing alerts are also the ALERTS series used by Grafana
+rule_files:
+  - /etc/prometheus/alerts.yml
+
 scrape_configs:
   - job_name: codeguardian
     metrics_path: /metrics
@@ -22,3 +26,7 @@ scrape_configs:
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]
+
+  - job_name: grafana           # Grafana's own health and usage metrics
+    static_configs:
+      - targets: ["grafana:3000"]

@@ -1,0 +1,216 @@
+{
+  "index_patterns": [
+    "codeguardian-logs-*"
+  ],
+  "priority": 200,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0
+    },
+    "mappings": {
+      "dynamic_templates": [
+        {
+          "strings_as_keywords": {
+            "match_mapping_type": "string",
+            "mapping": {
+              "type": "keyword",
+              "ignore_above": 1024
+            }
+          }
+        }
+      ],
+      "properties": {
+        "@timestamp": {
+          "type": "date"
+        },
+        "message": {
+          "type": "text"
+        },
+        "error_stack": {
+          "type": "text"
+        },
+        "level": {
+          "type": "keyword"
+        },
+        "service": {
+          "type": "keyword"
+        },
+        "logger": {
+          "type": "keyword"
+        },
+        "scan_id": {
+          "type": "keyword"
+        },
+        "trace_id": {
+          "type": "keyword"
+        },
+        "span_id": {
+          "type": "keyword"
+        },
+        "log_format": {
+          "type": "keyword"
+        },
+        "http_method": {
+          "type": "keyword"
+        },
+        "url_path": {
+          "type": "keyword"
+        },
+        "http_status": {
+          "type": "integer"
+        },
+        "duration_ms": {
+          "type": "float"
+        },
+        "client_ip": {
+          "type": "ip"
+        },
+        "tags": {
+          "type": "keyword"
+        },
+        "metric": {
+          "type": "keyword"
+        },
+        "component": {
+          "type": "keyword"
+        },
+        "mode": {
+          "type": "keyword"
+        },
+        "repo": {
+          "type": "keyword"
+        },
+        "status": {
+          "type": "keyword"
+        },
+        "decision": {
+          "type": "keyword"
+        },
+        "engine": {
+          "type": "keyword"
+        },
+        "validator": {
+          "type": "keyword"
+        },
+        "report_status": {
+          "type": "keyword"
+        },
+        "ref": {
+          "type": "keyword"
+        },
+        "files": {
+          "type": "long"
+        },
+        "static": {
+          "type": "long"
+        },
+        "llm": {
+          "type": "long"
+        },
+        "merged": {
+          "type": "long"
+        },
+        "llm_files": {
+          "type": "long"
+        },
+        "tokens": {
+          "type": "long"
+        },
+        "llm_calls": {
+          "type": "long"
+        },
+        "tool_calls": {
+          "type": "long"
+        },
+        "injection_markers": {
+          "type": "long"
+        },
+        "candidates": {
+          "type": "long"
+        },
+        "validated": {
+          "type": "long"
+        },
+        "rejected": {
+          "type": "long"
+        },
+        "suppressed": {
+          "type": "long"
+        },
+        "advisory": {
+          "type": "long"
+        },
+        "attempt": {
+          "type": "long"
+        },
+        "findings": {
+          "type": "long"
+        },
+        "critical": {
+          "type": "long"
+        },
+        "major": {
+          "type": "long"
+        },
+        "minor": {
+          "type": "long"
+        },
+        "info": {
+          "type": "long"
+        },
+        "removed": {
+          "type": "long"
+        },
+        "defects_applied": {
+          "type": "long"
+        },
+        "defects": {
+          "type": "long"
+        },
+        "checks": {
+          "type": "long"
+        },
+        "blocking": {
+          "type": "long"
+        },
+        "warnings": {
+          "type": "long"
+        },
+        "seconds": {
+          "type": "float"
+        },
+        "duration_seconds": {
+          "type": "float"
+        },
+        "cost_usd": {
+          "type": "float"
+        },
+        "simulated": {
+          "type": "boolean"
+        },
+        "scan_ok": {
+          "type": "boolean"
+        },
+        "trace_url": {
+          "type": "keyword"
+        },
+        "report_url": {
+          "type": "keyword"
+        },
+        "pr_url": {
+          "type": "keyword"
+        },
+        "llm_engine": {
+          "type": "keyword"
+        },
+        "pr_number": {
+          "type": "long"
+        },
+        "error": {
+          "type": "text"
+        }
+      }
+    }
+  }
+}

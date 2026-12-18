@@ -54,6 +54,8 @@ def pop(scan_id: str) -> tuple[dict[str, float], list[dict[str, Any]]]:
 
 @contextmanager
 def span(scan_id: str, protocol: str, source: str, target: str, operation: str):
+    from . import tracing
+
     start = time.perf_counter()
     hop: dict[str, Any] = {
         "protocol": protocol,
@@ -63,12 +65,18 @@ def span(scan_id: str, protocol: str, source: str, target: str, operation: str):
         "started_at": time.time(),
         "status": "ok",
     }
-    try:
-        yield hop
-    except Exception as exc:
-        hop["status"] = "error"
-        hop["error"] = str(exc)[:300]
-        raise
-    finally:
-        hop["duration_ms"] = round((time.perf_counter() - start) * 1000, 1)
-        add_trace(scan_id, hop)
+    # The same hop is also an OpenTelemetry span; its HTTP call becomes a child span.
+    with tracing.span(f"{protocol} {target}.{operation}", kind=tracing.trace.SpanKind.CLIENT, scan_id=scan_id,
+                      **{"rpc.system": protocol.split()[0].lower(), "rpc.service": target, "rpc.method": operation,
+                         "codeguardian.source": source}) as otel_span:
+        try:
+            yield hop
+        except Exception as exc:
+            hop["status"] = "error"
+            hop["error"] = str(exc)[:300]
+            raise
+        finally:
+            hop["duration_ms"] = round((time.perf_counter() - start) * 1000, 1)
+            if hop.get("status") == "error":
+                tracing.mark_error(otel_span, hop.get("error", "error"))
+            add_trace(scan_id, hop)

@@ -1,9 +1,18 @@
 apiVersion: 1
 providers:
+  # the five numbered CodeGuardian dashboards (generated; they link to each other with buttons)
   - name: CodeGuardian AI
     folder: CodeGuardian AI
     type: file
     disableDeletion: true
     allowUiUpdates: false
     options:
-      path: /var/lib/grafana/dashboards
+      path: /var/lib/grafana/dashboards/codeguardian
+  # community dashboards imported from grafana.com (16110 FastAPI Observability, 14282 cAdvisor)
+  - name: Imported from grafana.com
+    folder: Imported from grafana.com
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards/imported

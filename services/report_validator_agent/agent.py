@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from common import llm, mcp_client
 from common.config import get_settings
-from common.logging import get_logger
+from common.logging import get_logger, log_metric
 from common.models import ReportValidation, ValidationDefect
 
 from .checks import AGENT, CHECKS, run_checks
@@ -86,4 +86,6 @@ def validate_report(payload: dict) -> dict:
         notes.append("Judgement checks skipped: no LLM configured (mechanical checks only).")
     result = ReportValidation(status="approved" if not defects else "defects", defects=defects,
                               checks_performed=checks, validator=validator, judgement_notes=notes)
+    log_metric("report_validation", "report-validator", status=result.status, defects=len(defects), checks=len(checks),
+               validator=validator, attempt=report.get("build_attempt", 1))
     return result.model_dump(mode="json")

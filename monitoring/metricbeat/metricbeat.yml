@@ -1,0 +1,52 @@
+# Metricbeat connects Prometheus to Kibana: every 30 s it runs these PromQL queries against Prometheus
+# and stores each result series in Elasticsearch (codeguardian-metrics-*), so Kibana can chart them.
+# Each event has prometheus.query.<name> (the value) and prometheus.labels.* (the series labels).
+metricbeat.modules:
+  - module: prometheus
+    metricsets: ["query"]
+    hosts: ["prometheus:9090"]
+    period: 30s
+    queries:
+      - name: services_up
+        path: "/api/v1/query"
+        params: { query: 'up' }
+      - name: requests_per_min
+        path: "/api/v1/query"
+        params: { query: 'sum by (app_name) (rate(fastapi_requests_total{path!="/metrics"}[1m])) * 60' }
+      - name: errors_5xx_per_min
+        path: "/api/v1/query"
+        params: { query: '(sum by (app_name) (rate(fastapi_responses_total{status_code=~"5.."}[5m])) * 60) or (sum by (app_name) (rate(fastapi_requests_total[5m])) * 0)' }
+      - name: p95_response_seconds
+        path: "/api/v1/query"
+        params: { query: 'histogram_quantile(0.95, sum by (le, app_name) (rate(fastapi_requests_duration_seconds_bucket{path!="/metrics"}[5m])))' }
+      - name: container_memory_bytes
+        path: "/api/v1/query"
+        params: { query: 'sum by (container) (label_replace(container_memory_working_set_bytes{name=~"codeguardianai-.*"}, "container", "$1", "name", "codeguardianai-(.*)-1"))' }
+      - name: container_cpu_cores
+        path: "/api/v1/query"
+        params: { query: 'sum by (container) (label_replace(rate(container_cpu_usage_seconds_total{name=~"codeguardianai-.*"}[1m]), "container", "$1", "name", "codeguardianai-(.*)-1"))' }
+      - name: pr_decisions_5m
+        path: "/api/v1/query"
+        params: { query: 'sum by (decision) (increase(codeguardian_pr_decisions_total[5m]))' }
+      - name: scans_5m
+        path: "/api/v1/query"
+        params: { query: 'sum by (status) (increase(codeguardian_scans_total[5m]))' }
+      - name: llm_tokens_5m
+        path: "/api/v1/query"
+        params: { query: 'sum by (service) (increase(codeguardian_llm_tokens_by_type_total[5m]))' }
+      - name: alerts_firing
+        path: "/api/v1/query"
+        params: { query: 'ALERTS{alertstate="firing"}' }
+
+output.elasticsearch:
+  hosts: ["elasticsearch:9200"]
+  index: "codeguardian-metrics-%{+yyyy.MM.dd}"
+setup.template.name: "codeguardian-metrics"
+setup.template.pattern: "codeguardian-metrics-*"
+setup.template.settings:
+  index.number_of_shards: 1
+  index.number_of_replicas: 0
+setup.ilm.enabled: false
+setup.dashboards.enabled: false
+logging.level: warning
+logging.metrics.enabled: false

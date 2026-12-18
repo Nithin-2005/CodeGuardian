@@ -85,7 +85,12 @@ if (-not $cloudflared) {
 }
 
 Write-Host "1/4 Restarting containers so they load GITHUB_TOKEN..."
-docker compose up -d --force-recreate | Out-Null
+# only the app services read .env; the monitoring/ELK containers are left running
+$appServices = "orchestrator", "scanner-agent", "validator-agent", "report-agent", "report-validator-agent",
+    "pr-gate-agent", "repo-mcp", "analysis-mcp", "github-mcp"
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"  # docker prints progress on stderr
+docker compose up -d --force-recreate --no-deps @appServices 2>$null | Out-Null
+$ErrorActionPreference = $prevEap
 if ($LASTEXITCODE -ne 0) { throw "docker compose failed. Is Docker Desktop running?" }
 for ($i = 0; $i -lt 60; $i++) {
     try { Invoke-RestMethod http://localhost:8000/health -TimeoutSec 2 | Out-Null; break } catch { Start-Sleep 2 }

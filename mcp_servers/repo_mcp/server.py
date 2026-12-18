@@ -246,4 +246,5 @@ if __name__ == "__main__":
 
     from common.mcp_http import build_http_app
 
-    uvicorn.run(build_http_app(mcp, "repo-mcp"), host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
+    uvicorn.run(build_http_app(mcp, "repo-mcp"), host="0.0.0.0", port=int(os.environ.get("PORT", "8000")),
+                access_log=False)  # JSON access lines with trace ids come from common/logging.py

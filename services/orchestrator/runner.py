@@ -8,9 +8,9 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from common import telemetry
+from common import telemetry, tracing
 from common.config import get_settings
-from common.logging import correlation_id, get_logger
+from common.logging import correlation_id, get_logger, log_metric
 from common.models import now_iso
 
 from . import graph, progress
@@ -56,6 +56,36 @@ def resume_scan(scan_id: str, answer: dict, wait: bool = False) -> None:
 
 
 def _execute(scan_id: str, fn) -> None:
+    """Each run (and each resume after a human decision) is one trace in Jaeger; its id is kept on
+    the run record so the UI can link to it."""
+    run = progress.get(scan_id) or {}
+    with tracing.span("scan" if not run.get("trace_ids") else "scan resume", new_trace=True, scan_id=scan_id,
+                      **{"codeguardian.mode": run.get("mode"), "codeguardian.repo": run.get("repo_display")}) as sp:
+        trace_id, _ = tracing.current_ids()
+        if trace_id:
+            progress.update(scan_id, trace_id=trace_id, trace_ids=(run.get("trace_ids") or []) + [trace_id])
+        token = correlation_id.set(scan_id)
+        pr = run.get("pr") or {}
+        log_metric("scan_started" if not run.get("trace_ids") else "scan_resume_started", "orchestrator",
+                   mode=run.get("mode"), repo=run.get("repo_display"), ref=run.get("ref"),
+                   simulated=bool(run.get("simulated")), pr_number=pr.get("number"), pr_url=pr.get("html_url"),
+                   trace_url=_trace_url(trace_id))
+        correlation_id.reset(token)
+        _execute_traced(scan_id, fn)
+        final = progress.get(scan_id) or {}
+        sp.set_attribute("codeguardian.status", str(final.get("status")))
+        if final.get("decision"):
+            sp.set_attribute("codeguardian.decision", str(final["decision"]))
+        if final.get("status") == "failed":
+            tracing.mark_error(sp, str(final.get("error") or "scan failed"))
+
+
+def _trace_url(trace_id: str | None) -> str | None:
+    base = get_settings().jaeger_ui_url
+    return f"{base}/trace/{trace_id}" if base and trace_id else None
+
+
+def _execute_traced(scan_id: str, fn) -> None:
     token = correlation_id.set(scan_id)
     started = time.time()
     progress.update(scan_id, status="running", started_at=progress.get(scan_id).get("started_at") or now_iso())
@@ -108,5 +138,20 @@ def _execute(scan_id: str, fn) -> None:
                 progress.update(scan_id, metrics_recorded=True)
         except Exception as exc:  # noqa: BLE001 - metrics must never break a scan
             log.warning(f"metrics not recorded for {scan_id}: {exc}")
+        final = progress.get(scan_id) or {}
+        counts = final.get("counts") or {}
+        log_metric("scan_finished" if not run.get("metrics_logged") else "scan_resumed", "orchestrator",
+                   mode=final.get("mode"), repo=final.get("repo_display"), status=final.get("status"),
+                   decision=str(final.get("decision") or "none"), findings=sum(counts.values()) if counts else 0,
+                   candidates=final.get("candidates", 0), critical=counts.get("critical", 0), major=counts.get("major", 0),
+                   minor=counts.get("minor", 0), info=counts.get("info", 0), duration_seconds=float(duration),
+                   tokens=int(merged.get("tokens", 0)), llm_calls=int(merged.get("llm_calls", 0)),
+                   tool_calls=int(merged.get("tool_calls", 0)), cost_usd=float(merged.get("cost_usd", 0)),
+                   llm_engine=get_settings().chat_deployment if get_settings().llm_enabled else "offline-reasoner",
+                   pr_number=(final.get("pr") or {}).get("number"), trace_url=_trace_url(final.get("trace_id")),
+                   report_url=(get_settings().public_base_url.rstrip("/") + final["report_urls"]["html"])
+                   if (final.get("report_urls") or {}).get("html") else None,
+                   error=(str(final.get("error"))[:300] if final.get("error") else None))
+        progress.update(scan_id, metrics_logged=True)
         progress.forget(scan_id)
         correlation_id.reset(token)

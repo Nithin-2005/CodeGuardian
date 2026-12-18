@@ -107,7 +107,7 @@ function decisionBars(dec) {
 // ------------------------------------------------------------------ router
 const routes = {
   dashboard: renderDashboard, new: renderNewScan, scans: renderScans, scan: renderScan, prs: renderPRs,
-  memory: renderMemory, kb: renderKB, evaluation: renderEvaluation, agents: renderAgents,
+  memory: renderMemory, kb: renderKB, evaluation: renderEvaluation, agents: renderAgents, observability: renderObservability,
 };
 function route() {
   clearInterval(pollTimer); pollTimer = null; closeDrawer();
@@ -126,7 +126,48 @@ async function loadConfig() {
     const live = (v) => !/offline|local|in-process|simulated/i.test(v);
     document.getElementById("modeBox").innerHTML = `<div style="margin-bottom:6px"><b>Runtime</b></div>` + Object.entries(m).map(([k, v]) =>
       `<div class="mode-row" title="${esc(v)}"><span><i class="dot" style="background:${live(v) ? "#0aac23" : "#8a94a3"}"></i>${esc(k.replace(/_/g, " "))}</span><span>${esc(v.split(" (")[0])}</span></div>`).join("");
+    const o = CONFIG.observability || {};
+    const ext = [["Grafana", o.grafana_url], ["Kibana", o.kibana_url], ["Jaeger", o.jaeger_url], ["Prometheus", o.prometheus_url]].filter(([, u]) => u);
+    document.getElementById("obsNav").innerHTML = ext.length ? `<div class="nav-ext-title">Monitoring tools</div>` +
+      ext.map(([n, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}<span>↗</span></a>`).join("") : "";
   } catch (e) { /* surfaced on pages */ }
+}
+
+// ------------------------------------------------------------------ observability
+const GRAFANA_DASHBOARDS = [["cg-platform-health", "1. Platform Health"], ["cg-agent-performance", "2. Agent Performance"],
+  ["cg-llm-usage", "3. LLM Usage and Cost"], ["cg-pr-gate", "4. PR Gate and Quality"], ["cg-errors-logs", "5. Errors and Logs"],
+  ["cg-scans-alerts", "6. Scans and Alerts"]];
+const KIBANA_DASHBOARDS = [["cg-observability", "1. Logs Overview"], ["cg-k-pipeline", "2. Scan Pipeline"],
+  ["cg-k-errors", "3. Errors and HTTP"], ["cg-k-traces", "4. Traces"], ["cg-k-metrics", "5. Metrics from Prometheus"]];
+
+async function renderObservability() {
+  const { tools, stats } = await api("/api/observability");
+  const o = CONFIG?.observability || {};
+  const links = {
+    prometheus: o.prometheus_url ? [["Alerts", `${o.prometheus_url}/alerts`], ["Targets", `${o.prometheus_url}/targets`], ["Query", `${o.prometheus_url}/query`]] : [],
+    grafana: o.grafana_url ? GRAFANA_DASHBOARDS.map(([uid, t]) => [t, `${o.grafana_url}/d/${uid}`]) : [],
+    kibana: o.kibana_url ? KIBANA_DASHBOARDS.map(([id, t]) => [t, `${o.kibana_url}/app/dashboards#/view/${id}`]).concat([["Discover (all logs)", `${o.kibana_url}/app/discover`]]) : [],
+    jaeger: o.jaeger_url ? [["Search traces", `${o.jaeger_url}/search?service=orchestrator&operation=scan`]] : [],
+    elasticsearch: [],
+  };
+  const number = {
+    prometheus: stats.targets_total != null ? `${stats.targets_up}/${stats.targets_total} targets up · ${(stats.alerts_firing || []).length} alert(s) firing` +
+      ((stats.alerts_firing || []).length ? `: ${stats.alerts_firing.join(", ")}` : "") : "",
+    elasticsearch: stats.log_lines_24h != null ? `${fmtNum(stats.log_lines_24h)} log lines · ${fmtNum(stats.spans_24h || 0)} span docs · ${fmtNum(stats.metric_docs_24h || 0)} metric docs (24 h)` : "",
+  };
+  const title = (n) => n.charAt(0).toUpperCase() + n.slice(1);
+  $app.innerHTML = `<div class="page-head"><div><h1>Observability</h1><p>Metrics, logs and traces of every CodeGuardian container, and how the tools connect.</p></div></div>
+  <div class="obs-grid">${tools.map((t) => `<div class="card">
+    <h2>${esc(title(t.name))} ${t.configured ? pill(t.healthy ? "ok" : "error", t.healthy ? "connected" : "unreachable") : pill("pending", "not configured")}</h2>
+    <p class="small muted">${esc(t.role)}</p>${number[t.name] ? `<p><b>${esc(number[t.name])}</b></p>` : ""}
+    ${t.url ? `<p class="small"><a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.url)}</a></p>` : ""}
+    <div class="obs-links">${(links[t.name] || []).map(([n, u]) => `<a class="btn small" target="_blank" rel="noopener" href="${esc(u)}">${esc(n)}</a>`).join("")}</div></div>`).join("")}</div>
+  <div class="card"><h2>How they connect</h2><pre class="code">app services ── /metrics ─────────────▶ Prometheus ──▶ Grafana (5 dashboards)
+      │                                      │
+      │                                      └─ Metricbeat (PromQL every 30 s) ─┐
+      ├── JSON logs + METRIC events ─▶ Filebeat ─▶ Logstash ─▶ Elasticsearch ◀──┘ ──▶ Kibana (5 dashboards)
+      └── OpenTelemetry spans ──────▶ Jaeger ──────────────────▶ Elasticsearch       Grafana also reads it
+Every log line carries the trace_id, so Kibana and Grafana link straight to the trace in Jaeger.</pre></div>`;
 }
 
 // ------------------------------------------------------------------ dashboard
@@ -248,6 +289,7 @@ async function renderScan([id]) {
   <div class="page-head"><div><h1>${esc(run.repo_display || run.repo)} ${pill(run.status)} ${run.decision ? pill(run.decision.split(" ")[0], run.decision.replace(/_/g, " ")) : ""}</h1>
     <p class="mono small">${esc(run.id)} · ${esc(run.mode)} scan · ref ${esc(run.ref || "")} ${run.commit ? "· commit " + esc(String(run.commit).slice(0, 12)) : ""} · ${ago(run.created_at)}${run.label ? " · " + esc(run.label) : ""}</p></div>
     <div class="row">${urls.html ? `<a class="btn" target="_blank" rel="noopener" href="${withKey(urls.html)}">HTML report</a>` : ""}${urls.pdf ? `<a class="btn" target="_blank" rel="noopener" href="${withKey(urls.pdf)}">PDF</a>` : ""}${urls.json ? `<a class="btn" target="_blank" rel="noopener" href="${withKey(urls.json)}">JSON</a>` : ""}</div></div>
+  ${observabilityLinks(run)}
   <div class="card"><h2>Workflow <span class="sub">LangGraph · thread ${esc(run.id)}</span></h2>${pipeline(run)}
     ${run.error ? `<div class="callout bad"><b>Failed closed:</b> ${esc(run.error)}</div>` : ""}
     ${run.status === "awaiting_review" ? `<div class="callout warn"><b>Blocked:</b> this PR is paused at the human-in-the-loop step. An authorised reviewer can approve an override (recorded with reason, user and timestamp) in the PR tab below.</div>` : ""}
@@ -365,16 +407,33 @@ function toolsView(d) {
 }
 const dedupeTools = (list) => Object.values((list || []).reduce((a, t) => { const p = a[t.tool]; if (!p || (p.status !== "ok" && t.status === "ok")) a[t.tool] = { ...t }; else if (p.count != null && t.count != null) p.count += t.count; return a; }, {}));
 
+function observabilityLinks(run) {
+  const o = CONFIG?.observability || {}, links = [];
+  const rison = (q) => `'${q.replace(/['!]/g, "!$&")}'`;
+  const btn = (href, text, primary) => `<a class="btn small${primary ? " primary" : ""}" target="_blank" rel="noopener" href="${esc(href)}">${esc(text)}</a>`;
+  if (o.kibana_url) {
+    const g = "_g=(time:(from:now-7d,to:now))";
+    // the saved search "Scan pipeline events": one row per scan step, one column per field
+    const steps = `(query:(language:kuery,query:${rison(`scan_id:"${run.id}" and metric:*`)}))`;
+    links.push(btn(`${o.kibana_url}/app/discover#/view/cg-s-pipeline?${g}&_a=${encodeURIComponent(steps)}`, "Scan steps in Kibana", true));
+    const all = `(dataSource:(dataViewId:'codeguardian-logs',type:dataView),query:(language:kuery,query:${rison(`scan_id:"${run.id}"`)}))`;
+    links.push(btn(`${o.kibana_url}/app/discover#/?${g}&_a=${encodeURIComponent(all)}`, "All logs of this scan"));
+  }
+  if (o.jaeger_url && run.trace_id) links.push(btn(`${o.jaeger_url}/trace/${run.trace_id}`, "Trace in Jaeger"));
+  if (o.grafana_url) links.push(btn(`${o.grafana_url}/d/cg-scans-alerts?var-scan_id=${encodeURIComponent(run.id)}&from=now-7d&to=now`, "This scan in Grafana"));
+  return links.length ? `<div class="row" style="gap:8px;margin:0 0 14px;flex-wrap:wrap;align-items:center">${links.join("")}${run.trace_id ? `<span class="small muted">trace_id <span class="mono">${esc(run.trace_id)}</span></span>` : ""}</div>` : "";
+}
+
 async function traceView(el, run) {
   const { trace } = await api(`/api/scans/${encodeURIComponent(run.id)}/trace`);
-  if (!trace.length) { el.innerHTML = `<div class="empty">No trace recorded.</div>`; return; }
+  if (!trace.length) { el.innerHTML = `${observabilityLinks(run)}<div class="empty">No trace recorded.</div>`; return; }
   const a2aHops = trace.filter((h) => h.protocol.startsWith("A2A"));
   const mcp = trace.filter((h) => h.protocol === "MCP");
   const t0 = Math.min(...trace.map((h) => h.started_at - (h.duration_ms || 0) / 1000));
   const t1 = Math.max(...trace.map((h) => h.started_at + (h.protocol === "MCP" ? 0 : (h.duration_ms || 0) / 1000)));
   const span = Math.max(0.001, t1 - t0);
   const byTarget = mcp.reduce((a, h) => { const k = `${h.target}.${h.operation}`; a[k] = (a[k] || 0) + 1; return a; }, {});
-  el.innerHTML = `<p class="muted small">All hops share the correlation id <span class="mono">${esc(run.id)}</span> (A2A contextId / log scan_id). ${a2aHops.length} A2A tasks · ${mcp.length} MCP tool calls.</p>
+  el.innerHTML = `${observabilityLinks(run)}<p class="muted small">All hops share the correlation id <span class="mono">${esc(run.id)}</span> (A2A contextId / log scan_id). ${a2aHops.length} A2A tasks · ${mcp.length} MCP tool calls.</p>
   <table><thead><tr><th>Protocol</th><th>From → to</th><th>Skill</th><th>Task state</th><th class="num">ms</th><th style="width:34%">Timeline</th></tr></thead><tbody>
   ${a2aHops.map((h) => { const start = h.started_at - t0; const w = (h.duration_ms / 1000) / span * 100; return `<tr><td>${pill("running", h.protocol)}</td><td>${esc(h.source)} → <b>${esc(h.target)}</b></td><td class="mono small">${esc(h.operation)}${h.attempt > 1 ? " (retry " + h.attempt + ")" : ""}</td><td>${pill(h.status === "ok" ? "ok" : "error", h.task_state || h.status)}</td><td class="num">${fmtNum(Math.round(h.duration_ms))}</td><td><div class="wf"><span class="${h.status === "ok" ? "" : "err"}" style="left:${start / span * 100}%;width:${w}%"></span></div></td></tr>`; }).join("")}
   </tbody></table>

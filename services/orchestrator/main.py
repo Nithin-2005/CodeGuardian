@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
-from common import a2a, mcp_client, memory, metrics, reports  # noqa: E402
+from common import a2a, mcp_client, memory, metrics, reports, tracing  # noqa: E402
 from common.config import get_settings  # noqa: E402
 from common.models import Feedback  # noqa: E402
 from common.store import get_store  # noqa: E402
@@ -36,6 +36,7 @@ app = FastAPI(title="CodeGuardian AI", version="1.0.0",
               description="Agentic AI code review, vulnerability scanning and pull-request security gate.")
 app.include_router(webhook_router)
 metrics.install(app, "orchestrator")
+tracing.install(app, "orchestrator")
 
 
 @app.middleware("http")
@@ -103,7 +104,58 @@ def config():
             "prompt_version": s.prompt_version, "override_users": s.override_users,
             "webhook_configured": bool(s.webhook_secret), "public_base_url": s.public_base_url,
             "github_repo": s.github_repo if (s.github_token or s.github_app_id) else "",
+            "observability": {"jaeger_url": s.jaeger_ui_url, "kibana_url": s.kibana_url, "grafana_url": s.grafana_url,
+                              "prometheus_url": s.prometheus_url},
             "graph": graph.graph_mermaid()}
+
+
+OBS_TOOLS = [  # name, browser URL setting, what it does
+    ("prometheus", "prometheus_url", "Collects metrics from every service every 15 s and evaluates 13 alert rules"),
+    ("grafana", "grafana_url", "6 dashboards over Prometheus metrics, alerts and Elasticsearch logs"),
+    ("kibana", "kibana_url", "Logs, scan METRIC events and traces stored in Elasticsearch"),
+    ("jaeger", "jaeger_ui_url", "Distributed traces: one trace per scan across all containers"),
+    ("elasticsearch", "", "Stores logs, trace spans and Prometheus results (via Metricbeat)"),
+]
+
+
+@app.get("/api/observability")
+def observability():
+    """Is each monitoring tool reachable from the app, plus a few live numbers from each."""
+    import httpx
+
+    s = get_settings()
+    out = []
+    for name, url_attr, role in OBS_TOOLS:
+        health = os.environ.get(f"OBS_HEALTH_{name.upper()}", "")
+        entry = {"name": name, "role": role, "url": getattr(s, url_attr, "") if url_attr else "", "configured": bool(health)}
+        if health:
+            try:
+                r = httpx.get(health, timeout=3)
+                entry["healthy"] = r.status_code == 200
+            except Exception as exc:  # noqa: BLE001
+                entry["healthy"], entry["error"] = False, str(exc)[:120]
+        out.append(entry)
+    stats: dict = {}
+    prom = os.environ.get("OBS_HEALTH_PROMETHEUS", "").replace("/-/ready", "")
+    if prom:
+        try:
+            res = httpx.get(f"{prom}/api/v1/query", params={"query": "up"}, timeout=3).json()["data"]["result"]
+            stats["targets_up"] = sum(1 for r in res if r["value"][1] == "1")
+            stats["targets_total"] = len(res)
+            alerts = httpx.get(f"{prom}/api/v1/alerts", timeout=3).json()["data"]["alerts"]
+            stats["alerts_firing"] = [a["labels"].get("alertname") for a in alerts if a.get("state") == "firing"]
+        except Exception:  # noqa: BLE001
+            pass
+    es = os.environ.get("OBS_HEALTH_ELASTICSEARCH", "").replace("/_cluster/health", "")
+    if es:
+        for key, index in (("log_lines_24h", "codeguardian-logs-*"), ("metric_docs_24h", "codeguardian-metrics-*"), ("spans_24h", "jaeger-span-*")):
+            field = "startTimeMillis" if index.startswith("jaeger") else "@timestamp"
+            try:
+                body = {"query": {"range": {field: {"gte": "now-24h"}}}}
+                stats[key] = httpx.post(f"{es}/{index}/_count", json=body, timeout=3).json().get("count", 0)
+            except Exception:  # noqa: BLE001
+                pass
+    return {"tools": out, "stats": stats}
 
 
 @app.get("/api/agents")

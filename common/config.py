@@ -62,6 +62,11 @@ class Settings:
         self.github_read_token = _get("GITHUB_READ_TOKEN")  # read-only token for cloning
         self.github_repo = _get("GITHUB_REPO")  # owner/name where the UI opens real pull requests
         self.public_base_url = _get("PUBLIC_BASE_URL", "http://localhost:8000")
+        # browser-facing observability UIs (set in docker compose; empty hides the links)
+        self.jaeger_ui_url = _get("JAEGER_UI_URL").rstrip("/")
+        self.kibana_url = _get("KIBANA_URL").rstrip("/")
+        self.grafana_url = _get("GRAFANA_URL").rstrip("/")
+        self.prometheus_url = _get("PROMETHEUS_URL").rstrip("/")
         self.override_users = [u.strip() for u in _get("OVERRIDE_USERS", "admin").split(",") if u.strip()]
         # MCP servers (empty => in-process MCP over memory transport)
         self.repo_mcp_url = _get("REPO_MCP_URL")

@@ -15,4 +15,4 @@ RUN useradd --uid 10001 --create-home appuser && mkdir -p /data /work && chown -
 USER appuser
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s CMD python -c "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"
-CMD ["uvicorn", "services.report_agent.a2a_server:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+CMD ["uvicorn", "services.report_agent.a2a_server:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--no-access-log"]

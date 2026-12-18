@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import importlib
 import json
 import time
+from contextlib import asynccontextmanager
 from typing import Any
 
 from mcp import Client
 
-from . import telemetry
+from . import telemetry, tracing
 from .config import get_settings
 from .logging import correlation_id, get_logger
 
@@ -62,15 +64,32 @@ def _parse(result: Any) -> Any:
     return value
 
 
-async def acall(server: str, tool: str, args: dict[str, Any] | None = None, timeout: float = 300) -> Any:
+@asynccontextmanager
+async def _client(server: str, **kwargs: Any):
+    """An MCP client session. Over HTTP the request carries the W3C traceparent header, so the MCP
+    server's request span and access log join the caller's trace (the SDK's own HTTP client,
+    httpx2, is not covered by the OpenTelemetry httpx instrumentation)."""
     target = _target(server)
-    async with Client(target, read_timeout_seconds=timeout) as client:
+    if not isinstance(target, str):
+        async with Client(target, **kwargs) as client:
+            yield client
+        return
+    from mcp.client.streamable_http import streamable_http_client
+    from mcp.shared._httpx_utils import create_mcp_http_client
+
+    async with create_mcp_http_client(headers=tracing.propagation_headers()) as http:
+        async with Client(streamable_http_client(target, http_client=http), **kwargs) as client:
+            yield client
+
+
+async def acall(server: str, tool: str, args: dict[str, Any] | None = None, timeout: float = 300) -> Any:
+    async with _client(server, read_timeout_seconds=timeout) as client:
         res = await client.call_tool(tool, args or {})
     return _parse(res)
 
 
 async def alist_tools(server: str) -> list[Any]:
-    async with Client(_target(server)) as client:
+    async with _client(server) as client:
         res = await client.list_tools()
     return list(res.tools)
 
@@ -81,8 +100,10 @@ def _run(coro_factory) -> Any:
     except RuntimeError:
         return asyncio.run(coro_factory())
     # Called from inside an event loop (e.g. FastAPI handler): run on a worker thread.
+    # copy_context keeps the correlation id and the active trace span on the worker thread.
+    ctx = contextvars.copy_context()
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(lambda: asyncio.run(coro_factory())).result()
+        return pool.submit(ctx.run, lambda: asyncio.run(coro_factory())).result()
 
 
 def call(server: str, tool: str, args: dict[str, Any] | None = None, timeout: float = 300,
@@ -93,7 +114,10 @@ def call(server: str, tool: str, args: dict[str, Any] | None = None, timeout: fl
     start = time.perf_counter()
     status = "ok"
     try:
-        return _run(lambda: acall(server, tool, args, timeout))
+        with tracing.span(f"MCP {server}.{tool}", kind=tracing.trace.SpanKind.CLIENT, scan_id=sid,
+                          **{"rpc.system": "mcp", "rpc.service": f"{server}-mcp", "rpc.method": tool,
+                             "codeguardian.source": caller}):
+            return _run(lambda: acall(server, tool, args, timeout))
     except Exception:
         status = "error"
         raise

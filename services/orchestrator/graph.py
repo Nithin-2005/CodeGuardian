@@ -23,7 +23,7 @@ from typing import Annotated, Any, TypedDict
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, Send, interrupt
 
-from common import a2a, mcp_client, memory, reports, telemetry
+from common import a2a, mcp_client, memory, reports, telemetry, tracing
 from common.config import get_settings
 from common.logging import correlation_id, get_logger
 from common.models import Override
@@ -86,24 +86,29 @@ def node(name: str):
             sid = state.get("scan_id", "-")
             token = correlation_id.set(sid)
             progress.step_start(sid, name, state.get("detail"))
-            try:
-                if name not in ("fail", "publish", "apply_override", "human_review") and state.get("deadline") \
-                        and time.time() > state["deadline"]:
-                    raise _Fail(f"global time budget of {get_settings().scan_timeout_seconds}s exceeded before {name}")
-                out = fn(state) or {}
-                progress.step_end(sid, name, "ok", out.pop("_detail", None))
-                return out
-            except Exception as exc:
-                if type(exc).__name__ in ("GraphInterrupt", "Interrupt") or "Interrupt" in type(exc).__name__:
-                    progress.step_end(sid, name, "waiting", "awaiting human decision")
-                    raise
-                log.error(f"node {name} failed: {exc}\n{traceback.format_exc(limit=3)}")
-                progress.step_end(sid, name, "error", str(exc)[:300])
-                if name == "scan":  # parallel branch: only reducer keys may be written
-                    return {"scan_errors": [f"{name}: {exc}"]}
-                return {"failed": True, "errors": (state.get("errors") or []) + [f"{name}: {exc}"]}
-            finally:
-                correlation_id.reset(token)
+            # one span per node, child of the scan's root span (interrupts are not errors)
+            with tracing.span(f"node {name}", record_errors=False, scan_id=sid,
+                              **{"langgraph.node": name, "codeguardian.detail": state.get("detail")}) as otel_span:
+                try:
+                    if name not in ("fail", "publish", "apply_override", "human_review") and state.get("deadline") \
+                            and time.time() > state["deadline"]:
+                        raise _Fail(f"global time budget of {get_settings().scan_timeout_seconds}s exceeded before {name}")
+                    out = fn(state) or {}
+                    progress.step_end(sid, name, "ok", out.pop("_detail", None))
+                    return out
+                except Exception as exc:
+                    if type(exc).__name__ in ("GraphInterrupt", "Interrupt") or "Interrupt" in type(exc).__name__:
+                        progress.step_end(sid, name, "waiting", "awaiting human decision")
+                        raise
+                    otel_span.record_exception(exc)
+                    tracing.mark_error(otel_span, f"{name}: {exc}")
+                    log.error(f"node {name} failed: {exc}\n{traceback.format_exc(limit=3)}")
+                    progress.step_end(sid, name, "error", str(exc)[:300])
+                    if name == "scan":  # parallel branch: only reducer keys may be written
+                        return {"scan_errors": [f"{name}: {exc}"]}
+                    return {"failed": True, "errors": (state.get("errors") or []) + [f"{name}: {exc}"]}
+                finally:
+                    correlation_id.reset(token)
         return wrapper
     return deco
 
@@ -333,7 +338,17 @@ def human_review(state: ScanState) -> dict:
         get_store().upsert("overrides", {"id": state["scan_id"], "pk": state["repo_display"], **review.model_dump(),
                                          "pr": state.get("pr"), "blocking": state["decision"].get("blocking", [])})
         progress.update(state["scan_id"], review=review.model_dump())
+        _count_review("kept_blocked")
     return {"override": answer}
+
+
+def _count_review(outcome: str) -> None:
+    try:
+        from common import metrics
+
+        metrics.HUMAN_REVIEWS.labels(outcome).inc()
+    except Exception:  # noqa: BLE001 - metrics must never break the workflow
+        pass
 
 
 def route_after_review(s: ScanState) -> str:
@@ -352,6 +367,7 @@ def apply_override(state: ScanState) -> dict:
         "report_url": get_settings().public_base_url.rstrip("/") + (state.get("report_urls") or {}).get("html", ""),
         "override": ov.model_dump()}, scan_id=state["scan_id"])
     progress.update(state["scan_id"], override=ov.model_dump(), decision="APPROVE (override)")
+    _count_review("approved")
     return {"publish_result": result, "_detail": f"override by {ov.user}"}
 
 

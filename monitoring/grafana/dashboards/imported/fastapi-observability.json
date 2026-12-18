@@ -296,7 +296,8 @@
                 "value": 80
               }
             ]
-          }
+          },
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -500,7 +501,8 @@
               }
             ]
           },
-          "unit": "percentunit"
+          "unit": "percentunit",
+          "noValue": "0"
         },
         "overrides": []
       },
@@ -834,7 +836,9 @@
   ],
   "refresh": "5s",
   "schemaVersion": 41,
-  "tags": [],
+  "tags": [
+    "grafana.com"
+  ],
   "templating": {
     "list": [
       {

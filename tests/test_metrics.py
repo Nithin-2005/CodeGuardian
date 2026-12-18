@@ -30,7 +30,7 @@ def test_metrics_endpoint_and_dashboard_metric_names():
     assert 'fastapi_app_info{app_name="test-svc"} 1.0' in text
 
     # every metric the dashboard queries is exported
-    dash = json.loads((Path(__file__).resolve().parents[1] / "monitoring/grafana/dashboards/fastapi-observability.json").read_text(encoding="utf-8"))
+    dash = json.loads((Path(__file__).resolve().parents[1] / "monitoring/grafana/dashboards/imported/fastapi-observability.json").read_text(encoding="utf-8"))
     exprs = json.dumps(dash)
     for name in ("fastapi_requests_total", "fastapi_responses_total", "fastapi_requests_duration_seconds_bucket",
                  "fastapi_requests_in_progress", "fastapi_exceptions_total", "fastapi_app_info"):
@@ -45,3 +45,32 @@ def test_record_scan_counts_once_and_adds_tokens():
     metrics.record_scan(None, None, 0, None, None, 250)  # resumed run: tokens only
     assert metrics.SCANS.labels("pr", "completed")._value.get() == before + 1
     assert metrics.LLM_TOKENS._value.get() == tokens + 1250
+
+
+def test_llm_and_review_metrics_are_exported():
+    from prometheus_client import generate_latest
+
+    metrics.record_llm(1.5, "ok", prompt_tokens=120, completion_tokens=30)
+    metrics.record_llm(0, "budget_exceeded")
+    metrics.HUMAN_REVIEWS.labels("kept_blocked").inc()
+    text = generate_latest().decode()
+    assert 'codeguardian_llm_tokens_by_type_total{service=' in text and 'type="prompt"' in text
+    assert 'outcome="budget_exceeded"' in text and "codeguardian_llm_request_duration_seconds_bucket" in text
+    assert 'codeguardian_human_reviews_total{outcome="kept_blocked"}' in text
+
+
+def test_five_grafana_dashboards_link_to_each_other():
+    root = Path(__file__).resolve().parent.parent / "monitoring" / "grafana"
+    files = sorted((root / "dashboards" / "codeguardian").glob("*.json"))
+    titles = [json.loads(f.read_text(encoding="utf-8"))["title"] for f in files]
+    assert titles == ["1. Platform Health", "2. Agent Performance", "3. LLM Usage and Cost", "4. PR Gate and Quality", "5. Errors and Logs",
+                      "6. Scans and Alerts"]
+    provisioned = {"prometheus", "elasticsearch", "es-traces"}
+    for f in files:
+        d = json.loads(f.read_text(encoding="utf-8"))
+        assert "codeguardian" in d["tags"]
+        assert any(link["type"] == "dashboards" and link["tags"] == ["codeguardian"] and not link["asDropdown"] for link in d["links"])
+        for p in d["panels"]:
+            for t in p.get("targets", []):
+                assert t["datasource"]["uid"] in provisioned, (f.name, p["title"])
+    assert (root / "dashboards" / "imported" / "fastapi-observability.json").exists()

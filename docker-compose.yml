@@ -18,6 +18,8 @@ x-common: &common
     REPORT_VALIDATOR_A2A_URL: http://report-validator-agent:8000
     PRGATE_A2A_URL: http://pr-gate-agent:8000
     A2A_INTERNAL_TOKEN: ${A2A_INTERNAL_TOKEN:-local-compose-signing-key}
+    # observability: every service exports OpenTelemetry spans to Jaeger (traces)
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
   volumes:
     - cg-data:/data
   restart: unless-stopped
@@ -31,6 +33,16 @@ services:
       <<: *env
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-local-dev-webhook-secret}
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      JAEGER_UI_URL: http://localhost:16686
+      KIBANA_URL: http://localhost:5601
+      GRAFANA_URL: http://localhost:3000
+      PROMETHEUS_URL: http://localhost:9090
+      # internal addresses the app uses to check that each tool is reachable (Observability page)
+      OBS_HEALTH_PROMETHEUS: http://prometheus:9090/-/ready
+      OBS_HEALTH_GRAFANA: http://grafana:3000/api/health
+      OBS_HEALTH_KIBANA: http://kibana:5601/api/status
+      OBS_HEALTH_JAEGER: http://jaeger:16686/
+      OBS_HEALTH_ELASTICSEARCH: http://elasticsearch:9200/_cluster/health
     depends_on: [scanner-agent, validator-agent, report-agent, report-validator-agent, pr-gate-agent, repo-mcp, github-mcp]
 
   scanner-agent:
@@ -74,6 +86,7 @@ services:
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
     volumes:
       - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     ports: ["127.0.0.1:9090:9090"]
     depends_on: [orchestrator, cadvisor]
@@ -85,7 +98,7 @@ services:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
-      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/fastapi-observability.json
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/codeguardian/1-platform-health.json
       GF_ANALYTICS_REPORTING_ENABLED: "false"
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -108,8 +121,102 @@ services:
       - /dev/disk/:/dev/disk:ro
     restart: unless-stopped
 
+  # ------------------------------------------------------------- observability
+  # Logs:   Filebeat (agent) tails every container's log -> Logstash parses -> Elasticsearch -> Kibana
+  # Traces: every service sends OpenTelemetry spans -> Jaeger (stored in the same Elasticsearch)
+  #   Kibana http://localhost:5601   Jaeger http://localhost:16686   Elasticsearch http://localhost:9200
+  # Security is disabled for this local stack, so every port is bound to 127.0.0.1 only.
+  elasticsearch:
+    image: elasticsearch:9.5.8
+    environment:
+      discovery.type: single-node
+      cluster.name: codeguardian
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes: [es-data:/usr/share/elasticsearch/data]
+    ports: ["127.0.0.1:9200:9200"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  logstash:
+    image: logstash:9.5.8
+    environment:
+      LS_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - ./monitoring/logstash/config/logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./monitoring/logstash/pipeline:/usr/share/logstash/pipeline:ro
+      - ./monitoring/logstash/templates:/usr/share/logstash/templates:ro
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    restart: unless-stopped
+
+  filebeat:
+    image: elastic/filebeat:9.5.8
+    user: root  # needs to read /var/lib/docker/containers and the docker socket (read-only)
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    environment:
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-codeguardianai}
+    volumes:
+      - ./monitoring/filebeat/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - filebeat-data:/usr/share/filebeat/data
+    depends_on: [logstash]
+    restart: unless-stopped
+
+  # Metricbeat: queries Prometheus every 30 s and stores the results in Elasticsearch (Prometheus -> Kibana)
+  metricbeat:
+    image: elastic/metricbeat:9.5.8
+    command: ["metricbeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./monitoring/metricbeat/metricbeat.yml:/usr/share/metricbeat/metricbeat.yml:ro
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+      prometheus: { condition: service_started }
+    restart: unless-stopped
+
+  kibana:
+    image: kibana:9.5.8
+    environment:
+      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
+      SERVER_PUBLICBASEURL: http://localhost:5601
+      TELEMETRY_OPTIN: "false"
+    ports: ["127.0.0.1:5601:5601"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:5601/api/status | grep -q '\"level\":\"available\"' || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 40
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    restart: unless-stopped
+
+  # one-shot: imports the "codeguardian-logs" data view and the CodeGuardian dashboard into Kibana
+  kibana-setup:
+    image: kibana:9.5.8
+    entrypoint: ["/bin/sh", "/setup/setup.sh"]
+    volumes: ["./monitoring/kibana:/setup:ro"]
+    depends_on:
+      kibana: { condition: service_healthy }
+    restart: "no"
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    command: ["--config", "/etc/jaeger/config.yaml"]
+    volumes: ["./monitoring/jaeger/config.yaml:/etc/jaeger/config.yaml:ro"]
+    ports: ["127.0.0.1:16686:16686"]
+    depends_on:
+      elasticsearch: { condition: service_healthy }
+    restart: unless-stopped
+
 volumes:
   cg-data:
   cg-work:
   prometheus-data:
   grafana-data:
+  es-data:
+  filebeat-data:

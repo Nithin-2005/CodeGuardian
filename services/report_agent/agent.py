@@ -17,7 +17,7 @@ from collections import Counter, defaultdict
 
 from common import llm
 from common.config import get_settings
-from common.logging import get_logger, mask_secrets
+from common.logging import get_logger, log_metric, mask_secrets
 from common.models import CWE_RE, OWASP_RE, SEVERITY_ORDER, Severity, now_iso
 
 log = get_logger("report")
@@ -196,6 +196,10 @@ def build_report(payload: dict) -> dict:
         "build_attempt": payload.get("attempt", 1),
     }
     report["_removed"] = removed
+    sev = Counter(x["severity"] for x in report.get("findings", []))
+    log_metric("report_built", "report", attempt=payload.get("attempt", 1), findings=len(report.get("findings", [])),
+               critical=sev.get("critical", 0), major=sev.get("major", 0), minor=sev.get("minor", 0), info=sev.get("info", 0),
+               removed=len(removed), defects_applied=len(defects))
     return report
 
 

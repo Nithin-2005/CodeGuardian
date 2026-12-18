@@ -38,6 +38,14 @@ SCAN_DURATION = Histogram("codeguardian_scan_duration_seconds", "End-to-end scan
                           buckets=(5, 15, 30, 60, 90, 120, 180, 300, 600, 900))
 FINDINGS = Counter("codeguardian_findings_total", "Validated findings reported, by severity.", ["severity"])
 LLM_TOKENS = Counter("codeguardian_llm_tokens_total", "LLM tokens used by scans.")
+HUMAN_REVIEWS = Counter("codeguardian_human_reviews_total", "Human decisions on blocked PRs.", ["outcome"])  # approved | kept_blocked
+
+# ---- LLM usage (recorded in whichever service makes the call: scanner, validator, report agents)
+LLM_CALLS = Counter("codeguardian_llm_calls_total", "Chat model calls.", ["service", "outcome"])  # ok | error | budget_exceeded
+LLM_TOKENS_BY_TYPE = Counter("codeguardian_llm_tokens_by_type_total", "Chat model tokens by type.", ["service", "type"])
+LLM_LATENCY = Histogram("codeguardian_llm_request_duration_seconds", "Chat model call duration.", ["service"],
+                        buckets=(0.5, 1, 2, 4, 8, 15, 30, 60, 120))
+LLM_INFO = Gauge("codeguardian_llm_info", "Which LLM a service uses (1 = current).", ["service", "mode", "deployment"])
 
 _ID_SEGMENT = re.compile(r"^(?=.*\d)[A-Za-z0-9._-]{6,}$")
 
@@ -85,12 +93,53 @@ async def metrics_endpoint(_request):
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
+def _init_series(app_name: str) -> None:
+    """Create the labelled counters at 0, so Prometheus sees the very first event as an increase
+    (alert rules use increase()) and Grafana shows 0 instead of "no data"."""
+    for mode in ("full", "pr"):
+        for status in ("completed", "failed", "awaiting_review"):
+            SCANS.labels(mode, status)
+    for decision in ("BLOCK", "APPROVE", "APPROVE_WITH_WARNINGS"):
+        PR_DECISIONS.labels(decision)
+    for sev in ("critical", "major", "minor", "info"):
+        FINDINGS.labels(sev)
+    for outcome in ("approved", "kept_blocked"):
+        HUMAN_REVIEWS.labels(outcome)
+    for outcome in ("ok", "error", "budget_exceeded"):
+        LLM_CALLS.labels(app_name, outcome)
+    for kind in ("prompt", "completion"):
+        LLM_TOKENS_BY_TYPE.labels(app_name, kind)
+
+
 def install(app, app_name: str):
     """Instrument a FastAPI/Starlette app and expose GET /metrics."""
     INFO.labels(app_name).set(1)
+    _init_series(app_name)
+    try:
+        from .config import get_settings
+
+        s = get_settings()
+        LLM_INFO.labels(app_name, "azure-openai" if s.llm_enabled else "offline-reasoner",
+                        s.chat_deployment if s.llm_enabled else "none").set(1)
+    except Exception:  # noqa: BLE001 - metrics must never break start-up
+        pass
     app.add_middleware(PrometheusMiddleware, app_name=app_name)
     app.add_route("/metrics", metrics_endpoint, methods=["GET"])
     return app
+
+
+def record_llm(duration_s: float, outcome: str, prompt_tokens: float = 0, completion_tokens: float = 0) -> None:
+    """One chat model call, labelled with the calling service."""
+    from . import tracing
+
+    svc = tracing.SERVICE or "local"
+    LLM_CALLS.labels(svc, outcome).inc()
+    if outcome != "budget_exceeded":
+        LLM_LATENCY.labels(svc).observe(max(duration_s, 0))
+    if prompt_tokens:
+        LLM_TOKENS_BY_TYPE.labels(svc, "prompt").inc(prompt_tokens)
+    if completion_tokens:
+        LLM_TOKENS_BY_TYPE.labels(svc, "completion").inc(completion_tokens)
 
 
 def record_scan(mode: str, status: str, duration_s: float, decision: str | None, counts: dict | None,

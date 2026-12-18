@@ -3,7 +3,7 @@ GitHub through github-mcp (simulated when GitHub credentials are absent)."""
 from __future__ import annotations
 
 from common import mcp_client
-from common.logging import get_logger
+from common.logging import get_logger, log_metric
 
 from .policy import decide
 
@@ -13,8 +13,12 @@ AGENT = "pr-gate-agent"
 
 def decide_pr(payload: dict) -> dict:
     """A2A skill decide_pr: {findings, scan_ok, report_status, error?} -> GateDecision."""
-    return decide(payload.get("findings", []), payload.get("scan_ok", True), payload.get("report_status", "approved"),
-                  payload.get("error")).model_dump()
+    result = decide(payload.get("findings", []), payload.get("scan_ok", True), payload.get("report_status", "approved"),
+                    payload.get("error")).model_dump()
+    log_metric("pr_decision", "pr-gate", decision=str(getattr(result.get("decision"), "value", result.get("decision"))), blocking=len(result.get("blocking") or []),
+               warnings=len(result.get("warnings") or []), findings=len(payload.get("findings", [])),
+               scan_ok=bool(payload.get("scan_ok", True)), report_status=payload.get("report_status", "approved"))
+    return result
 
 
 def _summary(decision: dict, report_url: str, findings: list[dict], override: dict | None = None) -> str:

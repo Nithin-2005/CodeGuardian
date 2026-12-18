@@ -1,0 +1,42 @@
+# Traces (Jaeger) and logs (Elasticsearch) next to the Prometheus metrics, linked both ways:
+# a log line's trace_id opens the trace; a span opens the logs that carry its trace_id.
+apiVersion: 1
+datasources:
+  - name: Jaeger
+    uid: jaeger
+    type: jaeger
+    access: proxy
+    url: http://jaeger:16686
+    editable: false
+    jsonData:
+      tracesToLogsV2:
+        datasourceUid: elasticsearch
+        filterByTraceID: false
+        customQuery: true
+        query: 'trace_id:"${__span.traceId}"'
+        spanStartTimeShift: "-5m"
+        spanEndTimeShift: "5m"
+  - name: Elasticsearch (logs)
+    uid: elasticsearch
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    editable: false
+    jsonData:
+      index: "codeguardian-logs-*"
+      timeField: "@timestamp"
+      logMessageField: message
+      logLevelField: level
+      dataLinks:
+        # Jaeger 2.x dropped the v1 search API Grafana's Jaeger plugin uses, so links open the Jaeger UI
+        - field: trace_id
+          url: "http://localhost:16686/trace/${__value.raw}"
+  - name: Elasticsearch (traces)
+    uid: es-traces
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    editable: false
+    jsonData:
+      index: "jaeger-span-*"
+      timeField: startTimeMillis

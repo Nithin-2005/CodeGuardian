@@ -6,12 +6,13 @@ budget. When AOAI_ENDPOINT is not configured the agents use their deterministic
 offline reasoners instead and report that mode in the UI and in each report."""
 from __future__ import annotations
 
+import time
 from functools import lru_cache
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
-from . import telemetry
+from . import metrics, telemetry
 from .config import get_settings
 from .logging import correlation_id, get_logger
 
@@ -49,22 +50,38 @@ def chat_model():
     return AzureChatOpenAI(**kwargs)
 
 
-def _account(raw: Any) -> None:
+def _account(raw: Any, duration_s: float = 0.0) -> None:
     usage = getattr(raw, "usage_metadata", None) or {}
     tokens = usage.get("total_tokens") or 0
     telemetry.record(tokens=tokens, llm_calls=1, prompt_tokens=usage.get("input_tokens", 0),
                      completion_tokens=usage.get("output_tokens", 0))
+    metrics.record_llm(duration_s, "ok", usage.get("input_tokens", 0), usage.get("output_tokens", 0))
+
+
+def _invoke(runnable, messages):
+    """Invoke the model, timing the call; failures are counted before they propagate."""
+    start = time.perf_counter()
+    try:
+        return runnable.invoke(messages), time.perf_counter() - start
+    except Exception:
+        metrics.record_llm(time.perf_counter() - start, "error")
+        raise
+
+
+def _check_budget(sid: str, budget: int, message: str) -> None:
+    if telemetry.over_budget(sid, budget):
+        metrics.record_llm(0, "budget_exceeded")
+        raise BudgetExceeded(message)
 
 
 def structured(schema: type[T], system: str, user: str) -> T:
     """Invoke the chat model with structured output bound to a Pydantic schema."""
     s = get_settings()
     sid = correlation_id.get()
-    if telemetry.over_budget(sid, s.token_budget_per_scan):
-        raise BudgetExceeded(f"token budget of {s.token_budget_per_scan} exhausted for scan {sid}")
+    _check_budget(sid, s.token_budget_per_scan, f"token budget of {s.token_budget_per_scan} exhausted for scan {sid}")
     runnable = chat_model().with_structured_output(schema, include_raw=True)
-    out = runnable.invoke([("system", f"{system}\n\n{UNTRUSTED_DATA_RULE}"), ("human", user)])
-    _account(out.get("raw"))
+    out, took = _invoke(runnable, [("system", f"{system}\n\n{UNTRUSTED_DATA_RULE}"), ("human", user)])
+    _account(out.get("raw"), took)
     if out.get("parsing_error") is not None or out.get("parsed") is None:
         raise ValueError(f"structured output failed: {out.get('parsing_error')}")
     return out["parsed"]
@@ -72,8 +89,7 @@ def structured(schema: type[T], system: str, user: str) -> T:
 
 def complete(system: str, user: str) -> str:
     s = get_settings()
-    if telemetry.over_budget(correlation_id.get(), s.token_budget_per_scan):
-        raise BudgetExceeded("token budget exhausted")
-    msg = chat_model().invoke([("system", f"{system}\n\n{UNTRUSTED_DATA_RULE}"), ("human", user)])
-    _account(msg)
+    _check_budget(correlation_id.get(), s.token_budget_per_scan, "token budget exhausted")
+    msg, took = _invoke(chat_model(), [("system", f"{system}\n\n{UNTRUSTED_DATA_RULE}"), ("human", user)])
+    _account(msg, took)
     return str(msg.content)

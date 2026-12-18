@@ -738,7 +738,8 @@
   "style": "dark",
   "tags": [
     "cadvisor",
-    "docker"
+    "docker",
+    "grafana.com"
   ],
   "templating": {
     "list": [

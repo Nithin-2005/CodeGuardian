@@ -263,8 +263,8 @@ def run_dependency_audit(base: Path, files: list[str] | None = None) -> tuple[li
                 lines = req.read_text(errors="ignore").splitlines()
                 for dep in data.get("dependencies", []):
                     for vuln in dep.get("vulns", [])[:1]:
-                        line_no = next((i for i, l in enumerate(lines, 1)
-                                        if l.lower().replace("_", "-").startswith(dep["name"].lower())), 1)
+                        line_no = next((i for i, text in enumerate(lines, 1)
+                                        if text.lower().replace("_", "-").startswith(dep["name"].lower())), 1)
                         fixed = ", ".join(vuln.get("fix_versions", [])) or "a patched release"
                         f = make_finding(base=base, rule_id="DEP-VULN", tool="pip-audit", file_path=rel, start=line_no,
                                          title=f"Vulnerable dependency {dep['name']}=={dep['version']} ({vuln['id']})",

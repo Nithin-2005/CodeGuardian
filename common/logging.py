@@ -1,4 +1,7 @@
-"""Structured logging with correlation ids and secret masking (section 9)."""
+"""Structured logging with correlation ids and secret masking (section 9).
+
+One JSON object per line on stdout: ts, level, logger, service, scan_id, trace_id, span_id, msg.
+In docker compose Filebeat ships these lines through Logstash into Elasticsearch (Kibana)."""
 from __future__ import annotations
 
 import contextvars
@@ -42,9 +45,63 @@ class _JsonFormatter(logging.Formatter):
             "scan_id": correlation_id.get(),
             "msg": mask_secrets(record.getMessage()),
         }
+        from . import tracing  # late import: tracing must not be imported before logging is configured
+
+        if tracing.SERVICE:
+            payload["service"] = tracing.SERVICE
+        trace_id, span_id = tracing.current_ids()
+        if trace_id:  # lets Kibana jump from a log line to its trace in Jaeger
+            payload["trace_id"], payload["span_id"] = trace_id, span_id
+        fields = getattr(record, "fields", None)
+        if isinstance(fields, dict):  # structured extras, e.g. the access log's http_* fields
+            payload.update(fields)
         if record.exc_info:
             payload["exc"] = mask_secrets(self.formatException(record.exc_info))
         return json.dumps(payload)
+
+
+class AccessLogMiddleware:
+    """One JSON access line per HTTP request, written while the request's trace span is active,
+    so it carries trace_id/span_id (uvicorn's own access log runs after the request and cannot).
+    Health checks and Prometheus scrapes are not logged."""
+
+    SKIP = ("/health", "/metrics", "/.well-known/")
+
+    def __init__(self, app):
+        self.app = app
+        self.log = get_logger("access")
+
+    async def __call__(self, scope, receive, send):
+        path = scope.get("path", "")
+        if scope["type"] != "http" or path.startswith(self.SKIP):
+            return await self.app(scope, receive, send)
+        import time
+
+        status = {"code": 500}
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                status["code"] = message["status"]
+            await send(message)
+
+        start = time.perf_counter()
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            ms = round((time.perf_counter() - start) * 1000, 1)
+            method = scope.get("method", "GET")
+            level = logging.ERROR if status["code"] >= 500 else logging.WARNING if status["code"] >= 400 else logging.INFO
+            self.log.log(level, f"{method} {path} {status['code']} {ms}ms", extra={"fields": {
+                "http_method": method, "url_path": path, "http_status": status["code"], "duration_ms": ms}})
+
+
+def log_metric(name: str, component: str, **fields) -> None:
+    """A structured METRIC event for one step of a scan, e.g. METRIC validation {"candidates": 39, ...}.
+    Every field becomes its own searchable Elasticsearch field; scan_id and trace_id are added as usual,
+    so filtering Kibana by scan_id shows the scan step by step."""
+    clean = {k: (round(v, 2) if isinstance(v, float) else v) for k, v in fields.items() if v is not None}
+    get_logger(component).info(f"METRIC {name} {json.dumps(clean, default=str)}",
+                               extra={"fields": {"metric": name, "component": component, **clean}})
 
 
 _configured = False

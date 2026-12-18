@@ -1,0 +1,94 @@
+# Prometheus alert rules for CodeGuardian AI. See them at http://localhost:9090/alerts
+# (and in Grafana: 6. Scans and Alerts). Labels: severity = critical | warning | info, category.
+groups:
+  - name: availability
+    rules:
+      - alert: ServiceDown
+        expr: up{job="codeguardian"} == 0
+        for: 1m
+        labels: { severity: critical, category: availability }
+        annotations:
+          summary: "{{ $labels.instance }} is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }}. Scans that need it will fail closed."
+      - alert: MonitoringTargetDown
+        expr: up{job!="codeguardian"} == 0
+        for: 2m
+        labels: { severity: warning, category: availability }
+        annotations:
+          summary: "Monitoring target {{ $labels.job }} ({{ $labels.instance }}) is down"
+
+  - name: http
+    rules:
+      - alert: HighErrorRate
+        expr: |
+          100 * sum by (app_name) (rate(fastapi_responses_total{status_code=~"5.."}[5m]))
+            / clamp_min(sum by (app_name) (rate(fastapi_responses_total[5m])), 1e-9) > 5
+        for: 2m
+        labels: { severity: warning, category: errors }
+        annotations:
+          summary: "{{ $labels.app_name }}: {{ $value | printf \"%.1f\" }}% of responses are 5xx"
+      - alert: UnhandledExceptions
+        expr: sum by (app_name, exception_type) (increase(fastapi_exceptions_total[10m])) > 0
+        labels: { severity: warning, category: errors }
+        annotations:
+          summary: "{{ $labels.app_name }} raised {{ $labels.exception_type }} in the last 10 minutes"
+      - alert: SlowAgentTasks
+        expr: |
+          histogram_quantile(0.95, sum by (le, app_name) (rate(fastapi_requests_duration_seconds_bucket{app_name=~".*-agent", path="/"}[10m]))) > 120
+        for: 5m
+        labels: { severity: warning, category: performance }
+        annotations:
+          summary: "{{ $labels.app_name }}: p95 task time {{ $value | humanizeDuration }}"
+
+  - name: scans
+    rules:
+      - alert: ScanFailed
+        expr: sum by (mode) (increase(codeguardian_scans_total{status="failed"}[30m])) > 0
+        labels: { severity: critical, category: scans }
+        annotations:
+          summary: "A {{ $labels.mode }} scan failed in the last 30 minutes"
+          description: "Open Kibana (3. Errors and HTTP) or Grafana (5. Errors and Logs) to find the error and its trace."
+      - alert: CriticalFindingReported
+        expr: sum(increase(codeguardian_findings_total{severity="critical"}[30m])) > 0
+        labels: { severity: critical, category: security }
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} critical finding(s) reported in the last 30 minutes"
+      - alert: PullRequestBlocked
+        expr: sum(increase(codeguardian_pr_decisions_total{decision="BLOCK"}[30m])) > 0
+        labels: { severity: info, category: security }
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} pull request(s) blocked by the PR gate in the last 30 minutes"
+      - alert: SlowScans
+        expr: histogram_quantile(0.95, sum by (le) (rate(codeguardian_scan_duration_seconds_bucket[30m]))) > 300
+        for: 5m
+        labels: { severity: warning, category: performance }
+        annotations:
+          summary: "p95 scan time is {{ $value | humanizeDuration }}"
+
+  - name: llm
+    rules:
+      - alert: LLMCallFailures
+        expr: sum by (service, outcome) (increase(codeguardian_llm_calls_total{outcome!="ok"}[15m])) > 0
+        labels: { severity: warning, category: llm }
+        annotations:
+          summary: "{{ $labels.service }}: LLM calls {{ $labels.outcome }} in the last 15 minutes"
+      - alert: LLMTokenSpendHigh
+        expr: sum(increase(codeguardian_llm_tokens_by_type_total[1h])) > 200000
+        labels: { severity: warning, category: cost }
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} LLM tokens in the last hour (above the 200,000 budget)"
+      - alert: LLMOffline
+        expr: max(codeguardian_llm_info{mode="offline-reasoner"}) == 1
+        for: 5m
+        labels: { severity: info, category: llm }
+        annotations:
+          summary: "Azure OpenAI is not configured: agents use the offline reasoner"
+
+  - name: containers
+    rules:
+      - alert: ContainerHighMemory
+        expr: max by (name) (container_memory_working_set_bytes{name=~"codeguardianai-.*"}) > 3e9
+        for: 5m
+        labels: { severity: warning, category: resources }
+        annotations:
+          summary: "{{ $labels.name }} uses {{ $value | humanize1024 }}B of memory"

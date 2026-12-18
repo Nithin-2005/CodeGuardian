@@ -13,12 +13,13 @@ Outputs validated findings (validated=True, confidence, final severity, justific
 from __future__ import annotations
 
 import re
+import time
 from collections import defaultdict
 
 from pydantic import BaseModel, Field
 
-from common import llm, mcp_client, memory
-from common.logging import get_logger
+from common import llm, mcp_client, memory, telemetry
+from common.logging import correlation_id, get_logger, log_metric
 from common.models import SEVERITY_ORDER, Finding, Severity
 from rag.retrieve import format_context, retrieve
 
@@ -190,6 +191,7 @@ def _enclosing_function(context_numbered: str, line: int) -> str | None:
 
 def validate_findings(payload: dict) -> dict:
     """A2A skill validate_findings: {repo, repo_key, findings} -> validated / rejected / suppressed."""
+    _started, _usage0 = time.time(), telemetry.usage(correlation_id.get())
     repo = payload["repo"]
     repo_key = payload.get("repo_key") or repo
     candidates = [Finding(**f).model_dump(mode="json") for f in payload.get("findings", [])]
@@ -271,6 +273,11 @@ def validate_findings(payload: dict) -> dict:
         f["validated"] = True
         validated.append(f)
     validated.sort(key=lambda x: (SEVERITY_ORDER[Severity(x["severity"])], x["file_path"], x["start_line"]))
+    usage1 = telemetry.usage(correlation_id.get())
+    log_metric("validation", "validator", candidates=len(candidates), validated=len(validated), rejected=len(rejected),
+               suppressed=len(suppressed), advisory=len(advisory), engine="llm" if use_llm else "offline-reasoner",
+               llm_calls=int(usage1.get("llm_calls", 0) - _usage0.get("llm_calls", 0)),
+               tokens=int(usage1.get("tokens", 0) - _usage0.get("tokens", 0)), seconds=time.time() - _started)
     return {"validated": validated, "rejected": rejected, "suppressed": suppressed, "advisory": advisory,
             "stats": {"candidates": len(candidates), "validated": len(validated), "rejected": len(rejected),
                       "suppressed": len(suppressed), "advisory": len(advisory), "engine": "llm" if use_llm else "offline-reasoner"}}

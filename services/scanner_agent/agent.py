@@ -17,9 +17,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from common import llm, mcp_client
+from common import llm, mcp_client, telemetry
 from common.config import get_settings
-from common.logging import get_logger
+from common.logging import correlation_id, get_logger, log_metric
 from common.models import Finding, FindingList
 from rag.retrieve import citation, format_context, retrieve
 
@@ -166,6 +166,7 @@ def scan_files(payload: dict) -> dict:
     """A2A skill scan_files: {repo, files?: [paths], deadline?: epoch seconds}."""
     s = get_settings()
     repo = payload["repo"]
+    started, usage0 = time.time(), telemetry.usage(correlation_id.get())
     deadline = payload.get("deadline") or time.time() + s.scan_timeout_seconds
     inventory = payload.get("inventory") or mcp_client.call("repo", "inventory", {"repo": repo}, caller=AGENT)["files"]
     wanted = payload.get("files")
@@ -204,6 +205,12 @@ def scan_files(payload: dict) -> dict:
     markers = mcp_client.call("repo", "search_code", {"repo": repo, "query": INJECTION_MARKERS, "glob": "**/*",
                                                       "max_results": 20}, caller=AGENT)
     markers = [m for m in markers if m["path"] in set(paths)]
+    usage1 = telemetry.usage(correlation_id.get())
+    n_llm = sum(1 for f in findings if f.get("tool") == "llm")
+    log_metric("scan_group", "scanner", files=len(paths), static=len(findings) - n_llm, llm=n_llm, merged=len(findings),
+               llm_files=len(llm_files), tokens=int(usage1.get("tokens", 0) - usage0.get("tokens", 0)),
+               llm_calls=int(usage1.get("llm_calls", 0) - usage0.get("llm_calls", 0)),
+               injection_markers=len(markers), seconds=time.time() - started)
     return {"findings": findings, "tool_status": tool_status, "llm_files": llm_files,
             "injection_markers": markers, "files_scanned": len(paths)}
 
